@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { stripe } from "./stripe";
 import { decodeCartMetadata, type CartMetaEntry } from "./cart-metadata";
+import { isMirageConfigured, issueMirageKey, MirageError } from "./mirage";
 
 // Lieferung bezahlter Stripe-Checkout-Sessions über Prisma (SQLite).
 // - Idempotent über die eindeutige Order.stripeSessionId: Webhook und Erfolgsseite
@@ -107,8 +108,20 @@ async function resolveUserId(metadataUserId: string | undefined): Promise<string
   return user?.id ?? null;
 }
 
-const variantInclude = { product: { select: { title: true } } } satisfies Prisma.ProductVariantInclude;
+const variantInclude = {
+  product: { select: { title: true, mirageProductRef: true } },
+} satisfies Prisma.ProductVariantInclude;
 type VariantWithProduct = Prisma.ProductVariantGetPayload<{ include: typeof variantInclude }>;
+
+/**
+ * [MIRAGE] Ist diese Variante an die Mirage-Reseller-API gebunden?
+ * Bedingung: Produkt hat einen mirageProductRef UND die Variante hat ein mirageTier.
+ * Für solche Varianten kommt der Key nicht aus dem lokalen Pool, sondern wird nach der
+ * Zahlung dynamisch über /keys/issue ausgestellt.
+ */
+function isMirageVariant(variant: Pick<VariantWithProduct, "mirageTier" | "product">): boolean {
+  return !!variant.product.mirageProductRef && !!variant.mirageTier;
+}
 
 /**
  * Ordnet jedem Warenkorb-Eintrag seine Variante zu. Altsessions ohne variantId (vor Einführung
@@ -148,7 +161,12 @@ function isUniqueViolation(err: unknown): boolean {
  */
 export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): Promise<FulfilledOrder> {
   const existing = await findOrderByStripeSession(session.id);
-  if (existing) return existing;
+  if (existing) {
+    // Idempotent: Bestellung existiert schon. Trotzdem offene Mirage-Keys nachziehen
+    // (z. B. wenn die API beim ersten Versuch nicht erreichbar war) und aktuell zurückgeben.
+    await ensureMirageKeysIssued(existing.id);
+    return (await findOrderByStripeSession(session.id)) ?? existing;
+  }
 
   const email = (session.customer_details?.email || session.customer_email || "").trim();
   const cart = decodeCartMetadata(session.metadata);
@@ -192,6 +210,10 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
           });
           computedTotal += unitCents;
 
+          // [MIRAGE] Mirage-gebundene Varianten bekommen keinen Pool-Key: der Key wird
+          // nach dem Commit über die Reseller-API ausgestellt (siehe ensureMirageKeysIssued).
+          if (isMirageVariant(variant)) continue;
+
           const key = await tx.licenseKey.findFirst({
             where: { variantId: variant.id, orderItemId: null },
             orderBy: { createdAt: "asc" },
@@ -234,13 +256,106 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
     });
   }
 
-  const result = toFulfilled(created);
+  // [MIRAGE] Keys für Mirage-gebundene Positionen jetzt ausstellen (außerhalb der Transaktion,
+  // da Netzwerk-Call) – bevor die Bestellung für Anzeige und Liefermail zurückgegeben wird.
+  await ensureMirageKeysIssued(created.id);
+  const delivered = (await db.order.findUnique({ where: { id: created.id }, include: orderInclude })) ?? created;
+
+  const result = toFulfilled(delivered);
   console.log(
     `[fulfillment] Bestellung ${result.id} (Session ${session.id}) angelegt: ${result.items.length} Einheit(en), ${result.items.filter((i) => i.key).length} Key(s) ausgeliefert.`
   );
   // Keine Mail hier: die (markengestaltete, lokalisierte) Liefermail verschickt
   // applyPaidSideEffects() in src/lib/post-purchase.ts – genau einmal pro Bestellung.
   return result;
+}
+
+/* ───────────── [MIRAGE] Dynamische Key-Ausstellung ───────────── */
+
+const mirageItemInclude = {
+  variant: { include: { product: { select: { mirageProductRef: true } } } },
+} satisfies Prisma.OrderItemInclude;
+type MirageOrderItem = Prisma.OrderItemGetPayload<{ include: typeof mirageItemInclude }>;
+
+export type MirageIssueStatus = "issued" | "skipped" | "failed";
+
+/** Stabiler Idempotency-Key je Bestellposition: Retries liefern von Mirage denselben Key. */
+function idempotencyKeyFor(orderItemId: string): string {
+  return `w0nder:${orderItemId}`;
+}
+
+/**
+ * Stellt für genau EINE Bestellposition den Mirage-Key aus (falls nötig) und speichert ihn
+ * als LicenseKey an der Position. Idempotent:
+ *  - "skipped": Position hat schon einen Key oder ist nicht Mirage-gebunden.
+ *  - "issued":  Key wurde ausgestellt und gespeichert.
+ *  - "failed":  Mirage-Fehler (Position bleibt ohne Key, kann später erneut versucht werden).
+ * Fehler werden protokolliert OHNE den Reseller-Key und OHNE den Key-Wert.
+ */
+export async function issueMirageForOrderItem(orderItemId: string): Promise<MirageIssueStatus> {
+  const item: MirageOrderItem | null = await db.orderItem.findUnique({
+    where: { id: orderItemId },
+    include: mirageItemInclude,
+  });
+  if (!item) return "skipped";
+
+  const productRef = item.variant?.product.mirageProductRef;
+  const tier = item.variant?.mirageTier;
+  if (!productRef || !tier || !item.variantId) return "skipped"; // keine Mirage-Position
+
+  // Schon ein Key vorhanden? Dann nichts tun (idempotent).
+  const existingKey = await db.licenseKey.findFirst({ where: { orderItemId: item.id }, select: { id: true } });
+  if (existingKey) return "skipped";
+
+  if (!isMirageConfigured()) {
+    console.error(
+      `[mirage] MIRAGE_RESELLER_KEY nicht gesetzt – Position ${item.id} kann nicht ausgeliefert werden.`
+    );
+    return "failed";
+  }
+
+  let value: string;
+  try {
+    const keys = await issueMirageKey({ productRef, tier, idempotencyKey: idempotencyKeyFor(item.id) });
+    value = keys[0];
+  } catch (err) {
+    const info = err instanceof MirageError ? `${err.code} (HTTP ${err.status}): ${err.message}` : String(err);
+    console.error(`[mirage] Key-Ausstellung für Position ${item.id} fehlgeschlagen: ${info}`);
+    return "failed";
+  }
+
+  try {
+    await db.licenseKey.create({
+      data: {
+        productId: item.productId,
+        variantId: item.variantId,
+        value,
+        orderItemId: item.id,
+        deliveredAt: new Date(),
+      },
+    });
+  } catch (err) {
+    // Paralleler Aufruf hat den Key schon gespeichert (orderItemId ist unique).
+    if (isUniqueViolation(err)) return "skipped";
+    throw err;
+  }
+  console.log(`[mirage] Key für Position ${item.id} (Produkt ${item.productId}) ausgestellt.`);
+  return "issued";
+}
+
+/**
+ * Stellt alle noch offenen Mirage-Keys einer Bestellung aus (idempotent). Wird nach der
+ * Lieferung aufgerufen und kann gefahrlos wiederholt werden (Webhook/Erfolgsseite/Admin).
+ */
+export async function ensureMirageKeysIssued(orderId: string): Promise<void> {
+  const items = await db.orderItem.findMany({
+    where: { orderId, key: null },
+    include: mirageItemInclude,
+  });
+  for (const item of items) {
+    if (!item.variant?.product.mirageProductRef || !item.variant?.mirageTier) continue;
+    await issueMirageForOrderItem(item.id);
+  }
 }
 
 /** Markiert die Bestellung zu einer Checkout-Session als erstattet. Gibt true zurück, wenn gefunden. */

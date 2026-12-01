@@ -3,7 +3,7 @@ import Link from "next/link";
 import { stripe } from "@/lib/stripe";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { fulfillCheckoutSession, findOrderByStripeSession, type FulfilledOrder } from "@/lib/fulfillment";
+import { fulfillCheckoutSession, type FulfilledOrder } from "@/lib/fulfillment";
 import { applyPaidSideEffects } from "@/lib/post-purchase";
 import ClearCart from "@/components/ClearCart";
 import SiteHeader from "@/components/SiteHeader";
@@ -70,9 +70,9 @@ export default async function SuccessPage({
       const session = await stripe.checkout.sessions.retrieve(sessionId);
       email = session.customer_details?.email || session.customer_email || "";
       if (session.payment_status === "paid") {
-        // Idempotente Lieferung: Hat der Webhook schon geliefert, kommt dieselbe
-        // Bestellung zurück; sonst wird hier ausgeliefert. Nebeneffekte sind idempotent.
-        order = (await findOrderByStripeSession(sessionId)) ?? (await fulfillCheckoutSession(session));
+        // Idempotente Lieferung: Hat der Webhook schon geliefert, kommt dieselbe Bestellung
+        // zurück (und offene Mirage-Keys werden dabei nachgezogen). Nebeneffekte sind idempotent.
+        order = await fulfillCheckoutSession(session);
         await applyPaidSideEffects(order, session.metadata);
         state = "ok";
       } else {

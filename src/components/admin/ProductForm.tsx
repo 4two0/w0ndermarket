@@ -14,6 +14,7 @@ import {
   removeProductMedia,
 } from "@/lib/admin-actions";
 import { DURATIONS, defaultDurationsFor, type DurationCode } from "@/lib/durations";
+import { MIRAGE_TIERS } from "@/lib/mirage-tiers";
 import { useDurationLabel, useT } from "@/lib/i18n/client";
 import ConfirmAction from "./ConfirmAction";
 import FormMessage from "./FormMessage";
@@ -34,6 +35,8 @@ export type VariantFormValue = {
   availableKeys: number;
   totalKeys: number;
   sold: number;
+  /** [MIRAGE] Mirage-Tier dieser Laufzeit ("" = keins / aus dem Pool liefern). */
+  mirageTier: string;
 };
 
 export type ProductFormValues = {
@@ -50,6 +53,8 @@ export type ProductFormValues = {
   // Neu: Beschreibung, Lieferhinweis, Bild und Lieferdatei (alle optional).
   description?: string;
   deliveryNote?: string;
+  /** [MIRAGE] Reseller product_ref ("" = Produkt nutzt den lokalen Key-Pool). */
+  mirageProductRef?: string;
   imageUrl?: string | null;
   deliveryFile?: string | null;
   // Galerie: mehrere Bilder/Videos + eingebettete Videos.
@@ -71,6 +76,7 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
   const [color, setColor] = useState(initial.color);
   const [title, setTitle] = useState(initial.title);
   const [badge, setBadge] = useState(initial.badge);
+  const [mirageRef, setMirageRef] = useState(initial.mirageProductRef ?? "");
   const [variants, setVariants] = useState<VariantFormValue[]>(initial.variants);
   // Beim Anlegen: Standard-Laufzeiten folgen der Kategorie, bis der Admin selbst etwas ändert.
   const [variantsTouched, setVariantsTouched] = useState(mode === "edit");
@@ -211,6 +217,53 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
                 );
               })}
             </div>
+          </fieldset>
+
+          <fieldset className="a-variants a-span-2">
+            <legend>{tx("product.mirageLegend")}</legend>
+            <small className="a-hint">{tx("product.mirageHint")}</small>
+            <label className="a-field" style={{ marginTop: "0.5rem" }}>
+              <span>{tx("product.mirageRef")}</span>
+              <input
+                name="mirageProductRef"
+                className="a-input a-mono"
+                value={mirageRef}
+                onChange={(e) => setMirageRef(e.target.value)}
+                maxLength={100}
+                pattern="[A-Za-z0-9._-]*"
+                placeholder={tx("product.mirageRefPlaceholder")}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <small className="a-hint">{tx("product.mirageRefHint")}</small>
+            </label>
+            {mirageRef.trim() ? (
+              <div className="a-variant-rows" style={{ marginTop: "0.5rem" }}>
+                {DURATIONS.map((code) => {
+                  const v = variants.find((x) => x.duration === code)!;
+                  if (!v.offered) return null;
+                  const label = durationLabel(code);
+                  return (
+                    <label className="a-field" key={code}>
+                      <span>{tx("product.mirageTierFor", { duration: label })}</span>
+                      <select
+                        name={`variant_${code}_mirageTier`}
+                        className="a-input"
+                        value={v.mirageTier}
+                        onChange={(e) => updateVariant(code, { mirageTier: e.target.value })}
+                      >
+                        <option value="">{tx("product.mirageTierNone")}</option>
+                        {MIRAGE_TIERS.map((tier) => (
+                          <option key={tier} value={tier}>
+                            {tx(`product.tier.${tier}`)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
           </fieldset>
 
           <label className="a-field">

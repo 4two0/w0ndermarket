@@ -149,14 +149,21 @@ async function sendDeliveryEmail(order: FulfilledOrder, locale: Locale): Promise
 async function checkLowStock(order: FulfilledOrder): Promise<void> {
   const variantIds = Array.from(new Set(order.items.map((i) => i.variantId).filter((v): v is string => !!v)));
   if (variantIds.length === 0) return;
-  const [threshold, counts] = await Promise.all([
+  const [threshold, counts, mirageVariants] = await Promise.all([
     getInt(SETTING_KEYS.lowStockThreshold, 3),
     getAvailableKeyCountsByVariant(variantIds),
+    // [MIRAGE] Mirage-gebundene Varianten haben keinen Pool – keine Lagerwarnung für sie.
+    db.productVariant.findMany({
+      where: { id: { in: variantIds }, mirageTier: { not: null }, product: { mirageProductRef: { not: null } } },
+      select: { id: true },
+    }),
   ]);
+  const mirageVariantIds = new Set(mirageVariants.map((v) => v.id));
   const info = new Map<string, { title: string; duration: string }>();
   for (const i of order.items) if (i.variantId) info.set(i.variantId, { title: i.title, duration: i.duration });
 
   for (const variantId of variantIds) {
+    if (mirageVariantIds.has(variantId)) continue;
     const remaining = counts[variantId] ?? 0;
     if (remaining <= threshold) {
       const meta = info.get(variantId);

@@ -66,6 +66,7 @@ export function variantFormValues(
     duration: string;
     priceCents: number;
     active: boolean;
+    mirageTier?: string | null;
     _count: { keys: number; orderItems: number };
   }[],
   availableByVariant: Record<string, number> = {},
@@ -82,6 +83,7 @@ export function variantFormValues(
         availableKeys: 0,
         totalKeys: 0,
         sold: 0,
+        mirageTier: "",
       };
     }
     return {
@@ -92,6 +94,7 @@ export function variantFormValues(
       availableKeys: availableByVariant[row.id] ?? 0,
       totalKeys: row._count.keys,
       sold: row._count.orderItems,
+      mirageTier: row.mirageTier ?? "",
     };
   });
 }

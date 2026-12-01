@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getDurationLabel, getFormat, getT } from "@/lib/i18n/server";
-import { setOrderStatus } from "@/lib/admin-actions";
+import { setOrderStatus, reissueMirageKeys } from "@/lib/admin-actions";
 import ConfirmAction from "@/components/admin/ConfirmAction";
 import { OrderStatusBadge } from "@/components/admin/StatusBadge";
 import { safeDecode } from "@/components/admin/utils";
@@ -23,13 +23,21 @@ export default async function OrderDetail({ params }: Props) {
       user: { select: { id: true, email: true, name: true, banned: true } },
       items: {
         orderBy: { id: "asc" },
-        include: { key: { select: { value: true, deliveredAt: true } } },
+        include: {
+          key: { select: { value: true, deliveredAt: true } },
+          // [MIRAGE] Für den „Keys nachstellen"-Button: ist die Position Mirage-gebunden?
+          variant: { select: { mirageTier: true, product: { select: { mirageProductRef: true } } } },
+        },
       },
     },
   });
   if (!order) notFound();
 
   const missing = order.items.filter((i) => !i.key).length;
+  // [MIRAGE] Offene Positionen, deren Key über Mirage ausgestellt werden kann.
+  const mirageMissing = order.items.filter(
+    (i) => !i.key && i.variant?.mirageTier && i.variant.product.mirageProductRef
+  ).length;
 
   return (
     <div className="a-page">
@@ -105,6 +113,16 @@ export default async function OrderDetail({ params }: Props) {
         <div className="a-card-head a-pad">
           <h2>{t("order.items")} <span className="a-count a-num">{order.items.length}</span></h2>
           {missing > 0 ? <span className="a-badge a-badge-warn">{t("order.missingKeys", { count: missing })}</span> : null}
+          {mirageMissing > 0 ? (
+            <ConfirmAction
+              action={reissueMirageKeys}
+              fields={{ orderId: order.id }}
+              label={t("order.mirageReissue")}
+              question={t("order.mirageReissueQ", { count: mirageMissing })}
+              confirmLabel={t("order.mirageReissueConfirm")}
+              pendingText={t("common.saving")}
+            />
+          ) : null}
         </div>
         <div className="a-table-wrap">
           <table className="a-table">
