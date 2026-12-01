@@ -1,0 +1,10 @@
+{
+  "mc-full": ["MC-DEMO-AAAA-1111", "MC-DEMO-BBBB-2222"],
+  "val-full": ["VAL-DEMO-CCCC-3333"],
+  "ft-og": ["FT-DEMO-DDDD-4444"],
+  "steam-bundle": ["STEAM-DEMO-EEEE-5555"],
+  "mm-gta": ["GTA-DEMO-FFFF-6666", "GTA-DEMO-GGGG-7777", "GTA-DEMO-HHHH-8888"],
+  "mm-rust": ["RUST-DEMO-IIII-9999"],
+  "mm-wz": ["WZ-DEMO-JJJJ-0000"],
+  "mm-fivem": ["FIVEM-DEMO-KKKK-1212"]
+}

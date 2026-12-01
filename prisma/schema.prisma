@@ -1,0 +1,80 @@
+// w0nder.Market – Datenmodell (SQLite, ein Server-Prozess auf dem Rootserver).
+// Rollen und Status sind Strings, weil SQLite keine nativen Enums hat.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String
+  role          String    @default("USER") // "USER" | "ADMIN"
+  // Wird beim ersten bezahlten Kauf gesetzt: ab dann ist der User "Customer".
+  customerSince DateTime?
+  banned        Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  orders        Order[]
+}
+
+model Product {
+  id         String       @id // sprechende ID, z. B. "mc-full"
+  category   String // "Gaming-Accounts" | "Mod-Menüs" | frei erweiterbar
+  title      String
+  subtitle   String
+  priceCents Int
+  color      String       @default("#3b82f6")
+  badge      String?
+  features   String       @default("[]") // JSON-Array von Strings
+  active     Boolean      @default(true)
+  sortOrder  Int          @default(0)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  keys       LicenseKey[]
+  orderItems OrderItem[]
+}
+
+// Ein Eintrag im Lieferpool: Lizenz-Key oder Zugangsdaten für genau EINE Einheit.
+model LicenseKey {
+  id          String     @id @default(cuid())
+  productId   String
+  product     Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  value       String
+  orderItemId String?    @unique
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id])
+  deliveredAt DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([productId, orderItemId])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  stripeSessionId String      @unique
+  userId          String?
+  user            User?       @relation(fields: [userId], references: [id])
+  email           String
+  totalCents      Int
+  status          String      @default("PAID") // "PAID" | "REFUNDED"
+  createdAt       DateTime    @default(now())
+  items           OrderItem[]
+}
+
+// Eine Einheit pro Zeile (Menge 3 = 3 Zeilen), damit jede Zeile genau einen Key bekommt.
+model OrderItem {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product     @relation(fields: [productId], references: [id])
+  title     String
+  unitCents Int
+  key       LicenseKey?
+}
