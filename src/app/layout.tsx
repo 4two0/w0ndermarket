@@ -8,6 +8,7 @@ import Footer from "@/components/Footer";
 import VerifyBanner from "@/components/auth/VerifyBanner";
 import PwaRegister from "@/components/PwaRegister";
 import CookieConsent from "@/components/CookieConsent";
+import { getThemeVars } from "@/lib/settings";
 
 // Verhindert ein Aufblitzen des falschen Themes: setzt data-theme VOR dem ersten Paint
 // aus dem gespeicherten Wert (localStorage "wm-theme"), sonst Systempräferenz.
@@ -27,9 +28,12 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const locale = await getLocale();
+  // [THEME] Im Admin gewählte Akzentfarben als CSS-Variablen aufs <html> legen
+  // (leer = Standardfarben aus globals.css, inkl. Light-Mode).
+  const themeVars = await getThemeVars();
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning style={themeVars as React.CSSProperties}>
       <head>
         {/* eslint-disable-next-line @next/next/no-sync-scripts */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />

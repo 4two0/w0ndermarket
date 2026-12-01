@@ -19,7 +19,7 @@ import {
   savePublicMedia,
   normalizeEmbedUrl,
 } from "@/lib/uploads";
-import { setSetting, SETTING_KEYS } from "@/lib/settings";
+import { normalizeHex, setSetting, SETTING_KEYS } from "@/lib/settings";
 import { LOCALES, isLocale } from "@/lib/i18n/config";
 import { PERMISSIONS, serializePermissions, type Permission } from "@/lib/permissions";
 import { notifyRestocked } from "@/lib/restock";
@@ -808,6 +808,11 @@ export async function saveSettings(_prev: ActionState, fd: FormData): Promise<Ac
   const lowStockRaw = str(fd, "lowStockThreshold") || "3";
   if (!/^\d{1,5}$/.test(lowStockRaw)) return fail(t("actions.invalidNumber"));
 
+  // Akzentfarben (Hex). Leeres Feld → Standardfarbe; ungültige Eingabe → Fehler.
+  const accent1 = normalizeHex(str(fd, "themeAccent") || "#3b82f6");
+  const accent2 = normalizeHex(str(fd, "themeAccent2") || "#22d3ee");
+  if (!accent1 || !accent2) return fail(t("actions.invalidInput"));
+
   // Kundenstufen (parallele Arrays tier_name[], tier_min[], tier_pct[]).
   const names = fd.getAll("tier_name").map((v) => String(v).trim());
   const mins = fd.getAll("tier_min").map((v) => String(v).trim());
@@ -835,6 +840,8 @@ export async function saveSettings(_prev: ActionState, fd: FormData): Promise<Ac
     setSetting(SETTING_KEYS.referralRewardCents, String(eurFieldToCents(str(fd, "referralReward")))),
     setSetting(SETTING_KEYS.referralFriendCents, String(eurFieldToCents(str(fd, "referralFriend")))),
     setSetting(SETTING_KEYS.lowStockThreshold, String(parseInt(lowStockRaw, 10))),
+    setSetting(SETTING_KEYS.themeAccent, accent1),
+    setSetting(SETTING_KEYS.themeAccent2, accent2),
     setSetting(SETTING_KEYS.tierThresholds, JSON.stringify(tiers)),
   ]);
 
