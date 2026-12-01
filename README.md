@@ -46,14 +46,15 @@ Jedes Produkt wird in einer oder mehreren **Laufzeiten** verkauft. Jede Laufzeit
 eigener Datensatz (`ProductVariant`) mit **eigenem Preis** und **eigenem Key-Pool** – ein
 3-Tage-Key ist also ein anderer Key als ein Lifetime-Key.
 
-| Code | Anzeige |
-|---|---|
-| `3D` | 3 Tage |
-| `1W` | 1 Woche |
-| `1M` | 1 Monat |
-| `LIFETIME` | Lifetime |
+| Code | Deutsch | English | Français |
+|---|---|---|---|
+| `3D` | 3 Tage | 3 days | 3 jours |
+| `1W` | 1 Woche | 1 week | 1 semaine |
+| `1M` | 1 Monat | 1 month | 1 mois |
+| `LIFETIME` | Lifetime | Lifetime | À vie |
 
-Codes, Reihenfolge und Anzeigenamen stehen zentral in `src/lib/durations.ts`.
+Codes und Reihenfolge stehen zentral in `src/lib/durations.ts`, die Anzeigenamen je Sprache in
+`src/lib/i18n/messages/common.ts` (Abschnitt `durations`).
 
 - **Welche Laufzeiten ein Produkt hat**, legst du im Admin-Panel unter *Produkte → Bearbeiten*
   im Abschnitt „Laufzeiten & Preise“ fest: pro Laufzeit „angeboten“, Preis (`12,99` oder `12.99`,
@@ -65,7 +66,7 @@ Codes, Reihenfolge und Anzeigenamen stehen zentral in `src/lib/durations.ts`.
   direkt); ein Produkt ohne freie Keys in allen aktiven Laufzeiten ist „Ausverkauft“. Produkte ganz
   ohne aktive Laufzeit erscheinen nicht im Shop.
 - Checkout und Lieferung arbeiten pro Laufzeit: Preis kommt aus der Variante in der DB, die
-  Stripe-Position heißt z. B. „GTA V – Mod Menü · 1 Monat“, der Key kommt aus dem Pool genau dieser
+  Stripe-Position heißt z. B. „GTA V – Mod Menü · 1 Monat“ (Laufzeit in der Sprache des Käufers), der Key kommt aus dem Pool genau dieser
   Laufzeit, und die Bestellung speichert die Laufzeit (Erfolgsseite, Mail, Kundenkonto, Admin).
 
 ### Die „Customer“-Regel
@@ -74,6 +75,63 @@ bezahlt und ausgeliefert wird, die diesem Konto gehört (Kauf im eingeloggten Zu
 wird beim Konto einmalig `customerSince` auf den Zeitpunkt des ersten Kaufs gesetzt –
 ab dann ist er **Customer**. Der Status bleibt auch nach einer Erstattung bestehen.
 Die Customer-Zahl auf der Startseite zählt alle Konten mit gesetztem `customerSince`.
+
+### Sprachen (Deutsch, English, Français)
+
+Die ganze Seite – Shop, Warenkorb, Erfolgsseite, Login/Registrierung, Kundenkonto, Admin-Panel,
+Meldungen der Server Actions, Checkout-Fehler, Liefer-E-Mail und Seitentitel – gibt es auf
+**Deutsch (Standard)**, **Englisch** und **Französisch**. Ohne zusätzliche Pakete und ohne
+Sprach-Präfix in der URL:
+
+- **Auswahl:** Sprachumschalter *DE / EN / FR* in der Shop-Kopfzeile, im Kundenkonto, auf
+  Login/Registrierung und in der Admin-Seitenleiste. Die Wahl landet im Cookie `wm_locale`
+  (1 Jahr) – der Umschalter ist ein normales Formular und funktioniert auch ohne JavaScript.
+- **Erkennung:** Cookie `wm_locale` → `Accept-Language` des Browsers → Deutsch.
+- **Zahlen und Datum** werden je Sprache formatiert (`de-DE`, `en-GB`, `fr-FR`), die Währung bleibt
+  immer EUR, Uhrzeiten immer in Europe/Berlin.
+- **Checkout:** Stripe-Positionen (Laufzeit) und die Stripe-Bezahlseite erscheinen in der Sprache
+  des Käufers; die Sprache wird als `locale` in den Session-Metadaten gespeichert, damit die
+  Liefer-E-Mail sie verwendet (ältere Sessions ohne `locale`: Deutsch).
+- **Nicht übersetzt (bewusst):** Produktnamen, Untertitel, Features, Kategorien und Badges – sie
+  erscheinen so, wie sie im Admin-Panel eingetragen wurden. Der Begriff **Customer** bleibt in allen
+  Sprachen gleich. Server-Logs und die (nur für Stripe bestimmten) Antworten von `/api/webhook`
+  bleiben deutsch.
+
+**Aufbau** (`src/lib/i18n/`):
+
+| Datei | Zweck |
+|---|---|
+| `config.ts` | Sprachen, Standard, Cookie-Name, Anzeigenamen, Intl-Tags, Accept-Language-Auswertung |
+| `messages/{common,shop,auth,account,admin}.ts` | Wörterbücher je Bereich, jeweils `{ de, en, fr }` |
+| `translate.ts` | `{name}`-Platzhalter, Plural (`{ one, other }` über `Intl.PluralRules`), Rich-Text (`<link>…</link>`) |
+| `server.ts` | `getLocale()`, `getT(namespace?)`, `getFormat()`, `getDurationLabel()` – für Server Components, Actions, Route Handler |
+| `client.tsx` | `I18nProvider`, `useT(namespace?)`, `useLocale()`, `useFormat()`, `useDurationLabel()` |
+| `index.ts` | `translatorFor(locale)` / `durationLabelFor(locale, code)` mit fester Sprache (z. B. E-Mail) |
+
+Deutsch ist die Quelle: `en` und `fr` sind als `typeof de` typisiert, d. h. `npx tsc --noEmit`
+meldet fehlende oder überzählige Schlüssel, und `t("…")` akzeptiert nur existierende Pfade.
+
+```tsx
+// Server Component / Server Action
+const t = await getT("shop");
+t("catalog.offers", { count: 3 }); // "3 Angebote" / "3 items" / "3 offres"
+
+// Client Component
+const t = useT("shop");
+const fmt = useFormat();
+t("price.from", { price: fmt.eur(499) }); // "ab 4,99 €" / "from €4.99" / "à partir de 4,99 €"
+```
+
+**Neue Sprache hinzufügen** (Beispiel Spanisch `es`):
+
+1. In `src/lib/i18n/config.ts` `"es"` zu `LOCALES` hinzufügen und bei `LOCALE_NAMES`
+   (`"Español"`) sowie `INTL_TAGS` (`"es-ES"`) ergänzen.
+2. In jeder Datei unter `src/lib/i18n/messages/` ein `const es: typeof de = { … }` mit allen
+   Texten anlegen und im Export ergänzen: `{ de, en, fr, es }`.
+3. In `src/lib/i18n/messages/index.ts` `es: build("es")` zu `messages` hinzufügen.
+4. `npx tsc --noEmit` ausführen – der Compiler zeigt jede fehlende Stelle an. Der Umschalter
+   zeigt die neue Sprache automatisch (`ES`). Für die Stripe-Bezahlseite muss der Code ein von
+   Stripe unterstützter `locale`-Wert sein (`es` ist es).
 
 ## ⚠️ Wichtig: Stripe und diese Produktkategorie
 
@@ -270,6 +328,8 @@ src/app/               Shop-Startseite, Erfolgsseite, Login/Registrierung,
                        /account (Kundenkonto), /admin (Admin-Panel)
 src/app/api/           checkout (Stripe-Session), webhook (Lieferung/Erstattung)
 src/components/        Shop, SiteHeader, ClearCart, Konto- und Admin-Komponenten
-src/lib/               db, auth/session, products, durations, fulfillment, stripe, format
+src/lib/               db, auth/session, products, durations, fulfillment, stripe, format,
+                       locale-actions (Sprachwahl)
+src/lib/i18n/          Sprachen: Konfiguration, Wörterbücher (de/en/fr), Server-/Client-Helfer
 public/logo.png        Logo
 ```

@@ -3,27 +3,36 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { formatDateTime, formatEUR } from "@/lib/format";
+import { getDurationLabel, getFormat, getT } from "@/lib/i18n/server";
 import CopyKey from "@/components/account/CopyKey";
 import StatusPill from "@/components/account/StatusPill";
-import { shortId } from "@/components/account/OrderList";
-import { durationLabel } from "@/lib/durations";
+import { shortId } from "@/components/account/short-id";
 
-export const metadata: Metadata = { title: "Bestelldetails – w0nder.Market" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("common.pageTitle", { title: t("account.order.metaTitle") }) };
+}
+
 export const dynamic = "force-dynamic";
 
 export default async function OrderDetailPage({ params }: { params: { id: string } }) {
   const user = await requireUser(`/account/orders/${params.id}`);
 
-  const order = await db.order.findUnique({
-    where: { id: params.id },
-    include: {
-      items: {
-        orderBy: { id: "asc" },
-        include: { key: { select: { value: true } } },
+  const [order, t, tc, fmt, durationLabel] = await Promise.all([
+    db.order.findUnique({
+      where: { id: params.id },
+      include: {
+        items: {
+          orderBy: { id: "asc" },
+          include: { key: { select: { value: true } } },
+        },
       },
-    },
-  });
+    }),
+    getT("account"),
+    getT("common"),
+    getFormat(),
+    getDurationLabel(),
+  ]);
 
   if (!order || order.userId !== user.id) notFound();
 
@@ -32,24 +41,20 @@ export default async function OrderDetailPage({ params }: { params: { id: string
   return (
     <>
       <Link href="/account/orders" className="acc-back">
-        ← Alle Bestellungen
+        {t("order.back")}
       </Link>
       <div className="acc-head acc-head-row">
         <div>
-          <h1 className="chrome">Bestellung {shortId(order.id)}</h1>
-          <p className="acc-muted">{formatDateTime(order.createdAt)}</p>
+          <h1 className="chrome">{t("order.title", { id: shortId(order.id) })}</h1>
+          <p className="acc-muted">{fmt.dateTime(order.createdAt)}</p>
         </div>
         <StatusPill status={order.status} />
       </div>
 
-      {refunded && (
-        <p className="acc-alert acc-alert-warn">
-          Diese Bestellung wurde erstattet. Die gelieferten Keys sind daher nicht mehr einsehbar.
-        </p>
-      )}
+      {refunded && <p className="acc-alert acc-alert-warn">{t("order.refunded")}</p>}
 
       <section className="acc-card">
-        <h2 className="acc-h2">Artikel</h2>
+        <h2 className="acc-h2">{t("order.items")}</h2>
         <ul className="acc-items">
           {order.items.map((item, i) => (
             <li key={item.id} className="acc-item">
@@ -58,7 +63,7 @@ export default async function OrderDetailPage({ params }: { params: { id: string
                   <span className="acc-muted">{i + 1}.</span> {item.title}{" "}
                   <span className="acc-duration">{durationLabel(item.duration)}</span>
                 </span>
-                <span className="acc-amount">{formatEUR(item.unitCents)}</span>
+                <span className="acc-amount">{fmt.eur(item.unitCents)}</span>
               </div>
               {refunded ? (
                 <div className="acc-key acc-key-hidden">
@@ -67,18 +72,16 @@ export default async function OrderDetailPage({ params }: { params: { id: string
               ) : item.key ? (
                 <CopyKey value={item.key.value} />
               ) : (
-                <p className="acc-muted acc-small">
-                  Key wird noch zugestellt. Bei Fragen wende dich bitte an den Support.
-                </p>
+                <p className="acc-muted acc-small">{t("order.keyPending")}</p>
               )}
             </li>
           ))}
         </ul>
         <div className="acc-total">
-          <span className="acc-muted">Gesamt</span>
-          <b>{formatEUR(order.totalCents)}</b>
+          <span className="acc-muted">{tc("total")}</span>
+          <b>{fmt.eur(order.totalCents)}</b>
         </div>
-        <p className="acc-muted acc-small">Rechnungs-E-Mail: {order.email}</p>
+        <p className="acc-muted acc-small">{t("order.billingEmail", { email: order.email })}</p>
       </section>
     </>
   );

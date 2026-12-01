@@ -7,25 +7,14 @@ export const DURATIONS = ["3D", "1W", "1M", "LIFETIME"] as const;
 
 export type DurationCode = (typeof DURATIONS)[number];
 
-/** Deutsche Anzeigenamen der Laufzeiten. */
-export const DURATION_LABELS: Record<DurationCode, string> = {
-  "3D": "3 Tage",
-  "1W": "1 Woche",
-  "1M": "1 Monat",
-  LIFETIME: "Lifetime",
-};
+// Anzeigenamen stehen in den Wörterbüchern (src/lib/i18n/messages/common.ts → durations),
+// Zugriff über useDurationLabel() (Client), getDurationLabel() (Server) oder durationLabelFor().
 
 /** Kategorie, deren Produkte standardmäßig alle Laufzeiten bekommen. */
 export const MOD_MENU_CATEGORY = "Mod-Menüs";
 
 export function isDurationCode(value: unknown): value is DurationCode {
   return typeof value === "string" && (DURATIONS as readonly string[]).includes(value);
-}
-
-/** Anzeigename einer Laufzeit; unbekannte Codes werden unverändert angezeigt. */
-export function durationLabel(code: string | null | undefined): string {
-  if (!code) return "";
-  return isDurationCode(code) ? DURATION_LABELS[code] : code;
 }
 
 /** Sortierschlüssel einer Laufzeit (unbekannte Codes ans Ende). */

@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Product, ProductVariantView } from "@/lib/products";
-import { formatEUR } from "@/lib/format";
+import type { Formatters } from "@/lib/format";
+import type { Translator } from "@/lib/i18n/translate";
+import type { Messages } from "@/lib/i18n/messages";
+import { useDurationLabel, useFormat, useT } from "@/lib/i18n/client";
 import { CART_STORAGE_KEY, LEGACY_CART_STORAGE_KEY } from "@/lib/cart-storage";
 import SiteHeader, { type HeaderUser } from "./SiteHeader";
 
@@ -41,21 +44,23 @@ function totalStock(p: Product): number {
   return p.variants.reduce((s, v) => s + v.stock, 0);
 }
 
-function stockLabel(n: number): { label: string; cls: string } {
-  if (n === 0) return { label: "Ausverkauft", cls: "out" };
-  if (n <= 3) return { label: `nur ${n} übrig`, cls: "low" };
-  return { label: "verfügbar", cls: "" };
+type ShopT = Translator<Messages["shop"]>;
+
+function stockLabel(n: number, t: ShopT): { label: string; cls: string } {
+  if (n === 0) return { label: t("stock.soldOut"), cls: "out" };
+  if (n <= 3) return { label: t("stock.low", { count: n }), cls: "low" };
+  return { label: t("stock.available"), cls: "" };
 }
 
 /** Verfügbarkeit auf Produktebene (Karte). */
-function productAvailability(p: Product): { label: string; cls: string } {
-  if (p.variants.length === 1) return stockLabel(p.variants[0].stock);
-  return totalStock(p) === 0 ? { label: "Ausverkauft", cls: "out" } : { label: "verfügbar", cls: "" };
+function productAvailability(p: Product, t: ShopT): { label: string; cls: string } {
+  if (p.variants.length === 1) return stockLabel(p.variants[0].stock, t);
+  return totalStock(p) === 0 ? { label: t("stock.soldOut"), cls: "out" } : { label: t("stock.available"), cls: "" };
 }
 
 /** "ab"-Preis nur, wenn es mehrere Laufzeiten gibt. */
-function priceLabel(p: Product): string {
-  return p.variants.length > 1 ? `ab ${formatEUR(p.fromPriceCents)}` : formatEUR(p.fromPriceCents);
+function priceLabel(p: Product, t: ShopT, fmt: Formatters): string {
+  return p.variants.length > 1 ? t("price.from", { price: fmt.eur(p.fromPriceCents) }) : fmt.eur(p.fromPriceCents);
 }
 
 function firstInStock(p: Product): ProductVariantView | null {
@@ -129,11 +134,16 @@ function loadCart(
 }
 
 export default function Shop({ products, user, customerCount }: ShopProps) {
+  const t = useT("shop");
+  const tc = useT("common");
+  const fmt = useFormat();
+  const durationLabel = useDurationLabel();
   const [cart, setCart] = useState<Cart>({});
   const [cartLoaded, setCartLoaded] = useState(false);
-  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [cartAdjusted, setCartAdjusted] = useState(false);
   const [canceled, setCanceled] = useState(false);
-  const [activeCat, setActiveCat] = useState<string>("Alle");
+  /** null = alle Kategorien. */
+  const [activeCat, setActiveCat] = useState<string | null>(null);
   const [detail, setDetail] = useState<Product | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
@@ -154,11 +164,7 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
   useEffect(() => {
     const { cart: clean, changed } = loadCart(variantIndex, products);
     setCart(clean);
-    if (changed) {
-      setCartNotice(
-        "Dein Warenkorb wurde angepasst, weil einige Artikel nicht mehr (in dieser Menge oder Laufzeit) verfügbar sind."
-      );
-    }
+    if (changed) setCartAdjusted(true);
     setCartLoaded(true);
     try {
       setCanceled(new URLSearchParams(window.location.search).get("canceled") === "1");
@@ -172,12 +178,9 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
     } catch {}
   }, [cart, cartLoaded]);
 
-  const cats = useMemo(
-    () => ["Alle", ...Array.from(new Set(products.map((p) => p.cat)))],
-    [products]
-  );
+  const cats = useMemo(() => Array.from(new Set(products.map((p) => p.cat))), [products]);
   const list = useMemo(
-    () => products.filter((p) => activeCat === "Alle" || p.cat === activeCat),
+    () => products.filter((p) => activeCat === null || p.cat === activeCat),
     [products, activeCat]
   );
   const items = useMemo(
@@ -242,11 +245,11 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) {
-        throw new Error(data.error || "Checkout fehlgeschlagen.");
+        throw new Error(data.error || t("cart.checkoutFailed"));
       }
       window.location.href = data.url; // Weiterleitung zu Stripe
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Checkout fehlgeschlagen.");
+      setError(e instanceof Error ? e.message : t("cart.checkoutFailed"));
       setLoading(false);
     }
   }
@@ -279,22 +282,19 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
       <section className="hero">
         <div className="wrap inner">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="logo" src="/logo.png" alt="w0nder Market Logo" />
-          <p>
-            Premium-Accounts und Mod-Menüs – geprüft, sofort verfügbar, mit
-            automatischer Lieferung direkt nach der Zahlung.
-          </p>
+          <img className="logo" src="/logo.png" alt={t("hero.logoAlt")} />
+          <p>{t("hero.tagline")}</p>
           <a className="cta" href="#katalog">
-            Katalog ansehen →
+            {t("hero.cta")}
           </a>
           <div className="stats">
             <div className="stat">
-              <b className="chrome">{customerCount.toLocaleString("de-DE")}</b>
-              <span>Customer</span>
+              <b className="chrome">{fmt.number(customerCount)}</b>
+              <span>{tc("customer")}</span>
             </div>
             <div className="stat">
               <b className="chrome">24/7</b>
-              <span>Support</span>
+              <span>{t("hero.support")}</span>
             </div>
           </div>
         </div>
@@ -303,18 +303,19 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
       <main id="katalog">
         <div className="wrap inner">
           {canceled && (
-            <div className="notice">
-              Zahlung abgebrochen – dein Warenkorb ist noch da. Du kannst jederzeit erneut zur Kasse gehen.
-            </div>
+            <div className="notice">{t("catalog.canceled")}</div>
           )}
           <div className="section-head">
-            <h2 className="chrome">Katalog</h2>
+            <h2 className="chrome">{t("catalog.title")}</h2>
             <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>
-              {list.length} Angebot{list.length === 1 ? "" : "e"}
+              {t("catalog.offers", { count: list.length })}
             </span>
           </div>
 
-          <div className="filters">
+          <div className="filters" role="group" aria-label={t("catalog.filterLabel")}>
+            <button className="chip" aria-pressed={activeCat === null} onClick={() => setActiveCat(null)}>
+              {t("catalog.all")}
+            </button>
             {cats.map((c) => (
               <button
                 key={c}
@@ -328,11 +329,11 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
           </div>
 
           {list.length === 0 ? (
-            <div className="empty">Aktuell sind keine Angebote verfügbar.</div>
+            <div className="empty">{t("catalog.empty")}</div>
           ) : (
             <div className="grid">
               {list.map((p) => {
-                const av = productAvailability(p);
+                const av = productAvailability(p, t);
                 const soldOut = totalStock(p) === 0;
                 const single = p.variants.length === 1 ? p.variants[0] : null;
                 const addable = single ? canAdd(single.id) : !soldOut;
@@ -354,11 +355,11 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                       </div>
                       {p.variants.length > 1 && (
                         <div className="dur-hint">
-                          {p.variants.map((v) => v.label).join(" · ")}
+                          {p.variants.map((v) => durationLabel(v.duration)).join(" · ")}
                         </div>
                       )}
                       <div className="card-foot">
-                        <span className="price chrome">{priceLabel(p)}</span>
+                        <span className="price chrome">{priceLabel(p, t, fmt)}</span>
                         <span className={`avail ${av.cls}`}>{av.label}</span>
                       </div>
                       <button
@@ -371,12 +372,12 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                         }}
                       >
                         {soldOut
-                          ? "Ausverkauft"
+                          ? t("stock.soldOut")
                           : !single
-                            ? "Laufzeit wählen"
+                            ? t("card.chooseDuration")
                             : addable
-                              ? "In den Warenkorb"
-                              : "Maximale Menge im Warenkorb"}
+                              ? t("card.addToCart")
+                              : t("card.maxInCart")}
                       </button>
                     </div>
                   </article>
@@ -390,7 +391,7 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
       <footer>
         <div className="wrap inner">
           <span>w0nder.Market</span>
-          <span>© {new Date().getFullYear()} w0nder.eu</span>
+          <span>{t("footer.copyright", { year: String(new Date().getFullYear()) })}</span>
         </div>
       </footer>
 
@@ -398,10 +399,10 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
       {detail && (
         <>
           <div className="scrim" onClick={() => setDetail(null)} />
-          <aside className="panel detail" aria-label="Produktdetails">
+          <aside className="panel detail" aria-label={t("detail.aria")}>
             <div className="panel-head">
-              <h2 className="chrome">Details</h2>
-              <button className="x" onClick={() => setDetail(null)} aria-label="Schließen">
+              <h2 className="chrome">{t("detail.title")}</h2>
+              <button className="x" onClick={() => setDetail(null)} aria-label={t("detail.close")}>
                 ✕
               </button>
             </div>
@@ -419,11 +420,11 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                 {detail.cat} · {detail.sub}
               </div>
               <div className="dprice chrome">
-                {selected ? formatEUR(selected.priceCents) : priceLabel(detail)}
+                {selected ? fmt.eur(selected.priceCents) : priceLabel(detail, t, fmt)}
               </div>
 
               <div className="dur-label" id="dur-label">
-                Laufzeit
+                {t("detail.duration")}
               </div>
               <div
                 className="dur-group"
@@ -434,7 +435,7 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                 {detail.variants.map((v) => {
                   const isSel = v.id === selectedVariantId;
                   const out = v.stock === 0;
-                  const sl = stockLabel(v.stock);
+                  const sl = stockLabel(v.stock, t);
                   const focusable = isSel || (!selected && v.id === firstInStock(detail)?.id);
                   return (
                     <button
@@ -450,8 +451,8 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                       className="dur-opt"
                       onClick={() => setSelectedVariantId(v.id)}
                     >
-                      <span className="dur-name">{v.label}</span>
-                      <span className="dur-price">{formatEUR(v.priceCents)}</span>
+                      <span className="dur-name">{durationLabel(v.duration)}</span>
+                      <span className="dur-price">{fmt.eur(v.priceCents)}</span>
                       <span className={`dur-stock avail ${sl.cls}`}>{sl.label}</span>
                     </button>
                   );
@@ -460,7 +461,7 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
 
               {detail.features.length > 0 && (
                 <>
-                  <strong>Enthalten:</strong>
+                  <strong>{t("detail.included")}</strong>
                   <ul>
                     {detail.features.map((f) => (
                       <li key={f}>{f}</li>
@@ -481,10 +482,10 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                 }}
               >
                 {detailSoldOut || !selected || selected.stock === 0
-                  ? "Ausverkauft"
+                  ? t("stock.soldOut")
                   : canAdd(selected.id)
-                    ? `In den Warenkorb · ${selected.label}`
-                    : "Maximale Menge im Warenkorb"}
+                    ? t("detail.addWithDuration", { duration: durationLabel(selected.duration) })
+                    : t("card.maxInCart")}
               </button>
             </div>
           </aside>
@@ -495,20 +496,20 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
       {cartOpen && (
         <>
           <div className="scrim" onClick={() => setCartOpen(false)} />
-          <aside className="panel" aria-label="Warenkorb">
+          <aside className="panel" aria-label={t("cart.aria")}>
             <div className="panel-head">
-              <h2 className="chrome">Warenkorb</h2>
-              <button className="x" onClick={() => setCartOpen(false)} aria-label="Schließen">
+              <h2 className="chrome">{t("cart.title")}</h2>
+              <button className="x" onClick={() => setCartOpen(false)} aria-label={t("detail.close")}>
                 ✕
               </button>
             </div>
             <div className="panel-body">
-              {cartNotice && <div className="notice">{cartNotice}</div>}
+              {cartAdjusted && <div className="notice">{t("cart.adjusted")}</div>}
               {items.length === 0 ? (
                 <div className="empty">
-                  Dein Warenkorb ist leer.
+                  {t("cart.empty")}
                   <br />
-                  Füge oben ein Angebot hinzu.
+                  {t("cart.emptyHint")}
                 </div>
               ) : (
                 items.map(({ p, v, qty }) => (
@@ -523,27 +524,27 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                     </div>
                     <div className="info">
                       <h4>{p.title}</h4>
-                      <span className="dur-tag">{v.label}</span>{" "}
-                      <span>{formatEUR(v.priceCents)} pro Stück</span>
+                      <span className="dur-tag">{durationLabel(v.duration)}</span>{" "}
+                      <span>{t("cart.perUnit", { price: fmt.eur(v.priceCents) })}</span>
                       <div className="qty-ctl">
-                        <button onClick={() => decrement(v.id)} aria-label="Menge verringern">
+                        <button onClick={() => decrement(v.id)} aria-label={t("cart.decrease")}>
                           −
                         </button>
                         <b>{qty}</b>
                         <button
                           onClick={() => add(p.id, v.id)}
                           disabled={!canAdd(v.id)}
-                          aria-label="Menge erhöhen"
+                          aria-label={t("cart.increase")}
                         >
                           +
                         </button>
                       </div>
                       <br />
                       <button className="rm" onClick={() => remove(v.id)}>
-                        entfernen
+                        {t("cart.remove")}
                       </button>
                     </div>
-                    <span className="lp">{formatEUR(v.priceCents * qty)}</span>
+                    <span className="lp">{fmt.eur(v.priceCents * qty)}</span>
                   </div>
                 ))
               )}
@@ -555,15 +556,15 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                 </div>
               )}
               <div className="total-row">
-                <span className="t">Gesamt</span>
-                <b>{formatEUR(totalCents)}</b>
+                <span className="t">{tc("total")}</span>
+                <b>{fmt.eur(totalCents)}</b>
               </div>
               <button
                 className="btn-primary"
                 disabled={items.length === 0 || loading}
                 onClick={checkout}
               >
-                {loading ? "Weiterleitung …" : "Zur Kasse (Stripe)"}
+                {loading ? t("cart.redirecting") : t("cart.checkout")}
               </button>
             </div>
           </aside>

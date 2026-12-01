@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { formatDateTime, parseFeatures } from "@/lib/format";
+import { parseFeatures } from "@/lib/format";
+import { getFormat, getT } from "@/lib/i18n/server";
 import { deleteProduct } from "@/lib/admin-actions";
 import ProductForm from "@/components/admin/ProductForm";
 import ConfirmAction from "@/components/admin/ConfirmAction";
@@ -16,6 +17,7 @@ type Props = {
 
 export default async function EditProduct({ params, searchParams }: Props) {
   await requireAdmin();
+  const [t, fmt] = await Promise.all([getT("admin"), getFormat()]);
   const id = safeDecode(params.id);
   const [product, cats, available] = await Promise.all([
     db.product.findUnique({
@@ -38,19 +40,19 @@ export default async function EditProduct({ params, searchParams }: Props) {
     <div className="a-page">
       <header className="a-head">
         <div>
-          <Link href="/admin/products" className="a-back">← Produkte</Link>
+          <Link href="/admin/products" className="a-back">{t("products.back")}</Link>
           <h1 className="a-title">{product.title}</h1>
           <p className="a-sub">
-            Zuletzt geändert {formatDateTime(product.updatedAt)} · {sold}× verkauft · {available} Keys verfügbar
+            {t("products.editSub", { date: fmt.dateTime(product.updatedAt), sold, available })}
           </p>
         </div>
-        <Link href={`/admin/keys/${encodeURIComponent(product.id)}`} className="a-btn">Keys verwalten</Link>
+        <Link href={`/admin/keys/${encodeURIComponent(product.id)}`} className="a-btn">{t("common.manageKeys")}</Link>
       </header>
 
       <section className="a-card">
         <ProductForm
           mode="edit"
-          notice={created ? "Produkt angelegt. Jetzt Keys hinzufügen, damit es verkauft werden kann." : undefined}
+          notice={created ? t("products.createdNotice") : undefined}
           categories={cats.map((c) => c.category)}
           initial={{
             id: product.id,
@@ -69,25 +71,20 @@ export default async function EditProduct({ params, searchParams }: Props) {
 
       <section className="a-card a-danger-zone">
         <div className="a-card-head">
-          <h2>Produkt löschen</h2>
+          <h2>{t("products.deleteTitle")}</h2>
         </div>
         {sold > 0 ? (
-          <p className="a-sub">
-            Dieses Produkt wurde bereits {sold}× verkauft und kann deshalb nicht gelöscht werden.
-            Deaktiviere es stattdessen – dann ist es im Shop nicht mehr sichtbar, die Bestellhistorie bleibt erhalten.
-          </p>
+          <p className="a-sub">{t("products.cannotDelete", { count: sold })}</p>
         ) : (
           <>
-            <p className="a-sub">
-              Entfernt das Produkt endgültig, inklusive {product._count.keys} {product._count.keys === 1 ? "Key" : "Keys"} im Lagerbestand.
-            </p>
+            <p className="a-sub">{t("products.deleteInfo", { count: product._count.keys })}</p>
             <ConfirmAction
               action={deleteProduct}
               fields={{ id: product.id }}
-              label="Produkt löschen"
-              question="Produkt und alle Keys endgültig löschen?"
-              confirmLabel="Ja, löschen"
-              pendingText="Wird gelöscht …"
+              label={t("products.deleteLabel")}
+              question={t("products.deleteQuestion")}
+              confirmLabel={t("products.deleteConfirm")}
+              pendingText={t("products.deleting")}
               variant="danger"
             />
           </>

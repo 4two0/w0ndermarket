@@ -2,9 +2,11 @@
 
 import { useFormState, useFormStatus } from "react-dom";
 import { toggleProductActive } from "@/lib/admin-actions";
+import { useT } from "@/lib/i18n/client";
 
 function ToggleButton({ active }: { active: boolean }) {
   const { pending } = useFormStatus();
+  const t = useT("admin");
   return (
     <button
       type="submit"
@@ -12,10 +14,10 @@ function ToggleButton({ active }: { active: boolean }) {
       role="switch"
       aria-checked={active}
       disabled={pending}
-      title={active ? "Aktiv – klicken zum Deaktivieren" : "Inaktiv – klicken zum Aktivieren"}
+      title={active ? t("toggle.titleActive") : t("toggle.titleInactive")}
     >
       <span className="a-switch-knob" />
-      <span className="a-switch-label">{pending ? "…" : active ? "Aktiv" : "Inaktiv"}</span>
+      <span className="a-switch-label">{pending ? "…" : active ? t("common.active") : t("common.inactive")}</span>
     </button>
   );
 }

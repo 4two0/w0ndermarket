@@ -3,10 +3,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import "@/styles/account.css";
 import { getCurrentUser } from "@/lib/auth";
+import { getT } from "@/lib/i18n/server";
 import AuthShell from "@/components/account/AuthShell";
 import RegisterForm from "@/components/account/RegisterForm";
 
-export const metadata: Metadata = { title: "Registrieren – w0nder.Market" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("common.pageTitle", { title: t("auth.register.metaTitle") }) };
+}
 export const dynamic = "force-dynamic";
 
 function safeNext(raw: string | string[] | undefined): string {
@@ -24,16 +28,17 @@ export default async function RegisterPage({
   const next = safeNext(searchParams.next);
   const user = await getCurrentUser();
   if (user) redirect(next);
+  const t = await getT("auth");
 
   const loginHref = next === "/account" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
 
   return (
     <AuthShell
-      title="Konto erstellen"
-      subtitle="Mit deinem ersten Kauf wirst du automatisch Customer."
+      title={t("register.title")}
+      subtitle={t("register.subtitle")}
       footer={
         <>
-          Schon ein Konto? <Link href={loginHref}>Anmelden</Link>
+          {t("register.hasAccount")} <Link href={loginHref}>{t("register.loginLink")}</Link>
         </>
       }
     >

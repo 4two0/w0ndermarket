@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { durationLabel, sortByDuration } from "@/lib/durations";
+import { sortByDuration } from "@/lib/durations";
+import { getDurationLabel, getT } from "@/lib/i18n/server";
+
+const num = (chunks: string) => <span className="a-num">{chunks}</span>;
 
 export default async function AdminKeys() {
   await requireAdmin();
+  const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const [products, availGroups, deliveredGroups] = await Promise.all([
     db.product.findMany({
       orderBy: [{ sortOrder: "asc" }, { title: "asc" }],
@@ -25,27 +29,25 @@ export default async function AdminKeys() {
     <div className="a-page">
       <header className="a-head">
         <div>
-          <h1 className="a-title">Lagerbestand</h1>
-          <p className="a-sub">
-            <span className="a-num">{totalAvail}</span> Keys verfügbar · <span className="a-num">{totalDelivered}</span> ausgeliefert
-          </p>
+          <h1 className="a-title">{t("keys.title")}</h1>
+          <p className="a-sub">{t.rich("keys.sub", { num }, { available: totalAvail, delivered: totalDelivered })}</p>
         </div>
       </header>
 
       <section className="a-card a-card-flush">
         {products.length === 0 ? (
-          <p className="a-empty">Noch keine Produkte angelegt.</p>
+          <p className="a-empty">{t("common.noProducts")}</p>
         ) : (
           <div className="a-table-wrap">
             <table className="a-table">
               <thead>
                 <tr>
-                  <th>Produkt</th>
-                  <th>Kategorie</th>
-                  <th>Verfügbar je Laufzeit</th>
-                  <th className="r">Verfügbar</th>
-                  <th className="r">Ausgeliefert</th>
-                  <th>Status</th>
+                  <th>{t("table.product")}</th>
+                  <th>{t("table.category")}</th>
+                  <th>{t("keys.perDuration")}</th>
+                  <th className="r">{t("table.available")}</th>
+                  <th className="r">{t("table.delivered")}</th>
+                  <th>{t("table.status")}</th>
                   <th />
                 </tr>
               </thead>
@@ -73,7 +75,7 @@ export default async function AdminKeys() {
                               const n = availByVariant.get(v.id) ?? 0;
                               const cls = !v.active ? " off" : n === 0 ? " bad" : n < 3 ? " warn" : "";
                               return (
-                                <span key={v.id} className={`a-dur-chip${cls}`} title={v.active ? undefined : "inaktiv"}>
+                                <span key={v.id} className={`a-dur-chip${cls}`} title={v.active ? undefined : t("common.inactiveLower")}>
                                   {durationLabel(v.duration)} <b>{n}</b>
                                 </span>
                               );
@@ -83,8 +85,8 @@ export default async function AdminKeys() {
                       </td>
                       <td className="r"><span className={`a-num a-stock${a === 0 ? " bad" : a < 3 ? " warn" : ""}`}>{a}</span></td>
                       <td className="r a-num">{delivered.get(p.id) ?? 0}</td>
-                      <td>{p.active ? <span className="a-badge a-badge-good">Aktiv</span> : <span className="a-badge">Inaktiv</span>}</td>
-                      <td className="r"><Link href={`/admin/keys/${encodeURIComponent(p.id)}`} className="a-btn a-btn-sm">Keys verwalten</Link></td>
+                      <td>{p.active ? <span className="a-badge a-badge-good">{t("common.active")}</span> : <span className="a-badge">{t("common.inactive")}</span>}</td>
+                      <td className="r"><Link href={`/admin/keys/${encodeURIComponent(p.id)}`} className="a-btn a-btn-sm">{t("common.manageKeys")}</Link></td>
                     </tr>
                   );
                 })}

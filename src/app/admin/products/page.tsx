@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { formatEUR } from "@/lib/format";
+import { getDurationLabel, getFormat, getT } from "@/lib/i18n/server";
 import ActiveToggle from "@/components/admin/ActiveToggle";
 import { firstParam, priceRange } from "@/components/admin/utils";
-import { durationLabel, sortByDuration } from "@/lib/durations";
+import { sortByDuration } from "@/lib/durations";
 
 type Props = { searchParams: Record<string, string | string[] | undefined> };
 
 export default async function AdminProducts({ searchParams }: Props) {
   await requireAdmin();
+  const [t, fmt, durationLabel] = await Promise.all([getT("admin"), getFormat(), getDurationLabel()]);
   const deleted = firstParam(searchParams.deleted) === "1";
 
   const [products, availGroups] = await Promise.all([
@@ -28,30 +29,32 @@ export default async function AdminProducts({ searchParams }: Props) {
     <div className="a-page">
       <header className="a-head">
         <div>
-          <h1 className="a-title">Produkte</h1>
-          <p className="a-sub">{products.length} Produkte · {products.filter((p) => p.active).length} aktiv</p>
+          <h1 className="a-title">{t("products.title")}</h1>
+          <p className="a-sub">
+            {t("products.sub", { count: products.length, active: products.filter((p) => p.active).length })}
+          </p>
         </div>
-        <Link href="/admin/products/new" className="a-btn a-btn-primary">+ Neues Produkt</Link>
+        <Link href="/admin/products/new" className="a-btn a-btn-primary">{t("products.newButton")}</Link>
       </header>
 
-      {deleted ? <p className="a-msg a-msg-ok" role="status">Produkt gelöscht.</p> : null}
+      {deleted ? <p className="a-msg a-msg-ok" role="status">{t("products.deleted")}</p> : null}
 
       <section className="a-card a-card-flush">
         {products.length === 0 ? (
-          <p className="a-empty">Noch keine Produkte angelegt.</p>
+          <p className="a-empty">{t("common.noProducts")}</p>
         ) : (
           <div className="a-table-wrap">
             <table className="a-table">
               <thead>
                 <tr>
-                  <th>Produkt</th>
-                  <th>Kategorie</th>
-                  <th>Laufzeiten</th>
-                  <th className="r">Preis</th>
-                  <th className="r">Verfügbar</th>
-                  <th className="r">Verkauft</th>
-                  <th>Status</th>
-                  <th className="r">Sortierung</th>
+                  <th>{t("table.product")}</th>
+                  <th>{t("table.category")}</th>
+                  <th>{t("table.durations")}</th>
+                  <th className="r">{t("table.price")}</th>
+                  <th className="r">{t("table.available")}</th>
+                  <th className="r">{t("table.sold")}</th>
+                  <th>{t("table.status")}</th>
+                  <th className="r">{t("table.sortOrder")}</th>
                   <th />
                 </tr>
               </thead>
@@ -72,25 +75,25 @@ export default async function AdminProducts({ searchParams }: Props) {
                       <td className="a-nowrap">{p.category}</td>
                       <td>
                         {p.variants.length === 0 ? (
-                          <span className="a-badge a-badge-warn">⚠ Keine Laufzeit</span>
+                          <span className="a-badge a-badge-warn">{t("products.noDuration")}</span>
                         ) : (
                           <span className="a-dur-list">
                             {sortByDuration(p.variants).map((v) => (
-                              <span key={v.duration} className={`a-dur-chip${v.active ? "" : " off"}`} title={v.active ? undefined : "inaktiv"}>
+                              <span key={v.duration} className={`a-dur-chip${v.active ? "" : " off"}`} title={v.active ? undefined : t("common.inactiveLower")}>
                                 {durationLabel(v.duration)}
                               </span>
                             ))}
                           </span>
                         )}
                       </td>
-                      <td className="r a-num a-nowrap">{priceRange(p.variants, formatEUR)}</td>
+                      <td className="r a-num a-nowrap">{priceRange(p.variants, fmt.eur)}</td>
                       <td className="r">
                         <Link href={`/admin/keys/${encodeURIComponent(p.id)}`} className={`a-num a-stock${a === 0 ? " bad" : a < 3 ? " warn" : ""}`}>{a}</Link>
                       </td>
                       <td className="r a-num">{p._count.orderItems}</td>
                       <td><ActiveToggle id={p.id} active={p.active} /></td>
                       <td className="r a-num">{p.sortOrder}</td>
-                      <td className="r"><Link href={`/admin/products/${encodeURIComponent(p.id)}`} className="a-btn a-btn-sm">Bearbeiten</Link></td>
+                      <td className="r"><Link href={`/admin/products/${encodeURIComponent(p.id)}`} className="a-btn a-btn-sm">{t("common.edit")}</Link></td>
                     </tr>
                   );
                 })}

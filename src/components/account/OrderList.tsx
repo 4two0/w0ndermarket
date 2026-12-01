@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
-import { formatDate, formatEUR } from "@/lib/format";
+import { useFormat, useT } from "@/lib/i18n/client";
 import StatusPill from "./StatusPill";
+import { shortId } from "./short-id";
 
 export type OrderRow = {
   id: string;
@@ -10,11 +13,10 @@ export type OrderRow = {
   _count: { items: number };
 };
 
-export function shortId(id: string): string {
-  return `#${id.slice(-8).toUpperCase()}`;
-}
 
 export default function OrderList({ orders }: { orders: OrderRow[] }) {
+  const t = useT("account");
+  const fmt = useFormat();
   return (
     <ul className="acc-orders">
       {orders.map((o) => (
@@ -23,11 +25,11 @@ export default function OrderList({ orders }: { orders: OrderRow[] }) {
             <div className="acc-order-main">
               <b className="acc-mono">{shortId(o.id)}</b>
               <span className="acc-muted">
-                {formatDate(o.createdAt)} · {o._count.items} Artikel
+                {fmt.date(o.createdAt)} · {t("orders.items", { count: o._count.items })}
               </span>
             </div>
             <div className="acc-order-side">
-              <span className="acc-amount">{formatEUR(o.totalCents)}</span>
+              <span className="acc-amount">{fmt.eur(o.totalCents)}</span>
               <StatusPill status={o.status} />
             </div>
           </Link>

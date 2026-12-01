@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { formatDate, formatDateTime, formatEUR } from "@/lib/format";
+import { getFormat, getT } from "@/lib/i18n/server";
 import { setUserBanned, setUserRole } from "@/lib/admin-actions";
 import ConfirmAction from "@/components/admin/ConfirmAction";
 import { OrderStatusBadge, RoleBadge } from "@/components/admin/StatusBadge";
@@ -12,6 +12,10 @@ type Props = { params: { id: string } };
 
 export default async function UserDetail({ params }: Props) {
   const admin = await requireAdmin();
+  const [t, { eur: formatEUR, date: formatDate, dateTime: formatDateTime }] = await Promise.all([
+    getT("admin"),
+    getFormat(),
+  ]);
   const user = await db.user.findUnique({
     where: { id: safeDecode(params.id) },
     select: {
@@ -39,102 +43,102 @@ export default async function UserDetail({ params }: Props) {
     <div className="a-page">
       <header className="a-head">
         <div>
-          <Link href="/admin/users" className="a-back">← Benutzer</Link>
+          <Link href="/admin/users" className="a-back">{t("user.back")}</Link>
           <h1 className="a-title a-break">{user.email}</h1>
           <p className="a-sub">
-            {user.name ?? "Kein Name hinterlegt"}{isSelf ? " · Das bist du" : ""}
+            {user.name ?? t("user.noName")}{isSelf ? t("user.self") : ""}
           </p>
         </div>
         <div className="a-badges">
           <RoleBadge role={user.role} />
-          {user.customerSince ? <span className="a-badge a-badge-accent">★ Customer</span> : null}
-          {user.banned ? <span className="a-badge a-badge-bad">⛔ Gesperrt</span> : null}
+          {user.customerSince ? <span className="a-badge a-badge-accent">{t("common.customerBadge")}</span> : null}
+          {user.banned ? <span className="a-badge a-badge-bad">{t("common.bannedBadge")}</span> : null}
         </div>
       </header>
 
-      <section className="a-kpis a-kpis-3" aria-label="Kennzahlen">
-        <div className="a-kpi"><span className="a-kpi-label">Bestellungen</span><b className="a-kpi-value a-num">{user.orders.length}</b></div>
-        <div className="a-kpi"><span className="a-kpi-label">Davon bezahlt</span><b className="a-kpi-value a-num">{paid.length}</b></div>
-        <div className="a-kpi"><span className="a-kpi-label">Umsatz</span><b className="a-kpi-value a-num">{formatEUR(spent)}</b></div>
+      <section className="a-kpis a-kpis-3" aria-label={t("common.kpiAria")}>
+        <div className="a-kpi"><span className="a-kpi-label">{t("user.orders")}</span><b className="a-kpi-value a-num">{user.orders.length}</b></div>
+        <div className="a-kpi"><span className="a-kpi-label">{t("user.paidOrders")}</span><b className="a-kpi-value a-num">{paid.length}</b></div>
+        <div className="a-kpi"><span className="a-kpi-label">{t("user.revenue")}</span><b className="a-kpi-value a-num">{formatEUR(spent)}</b></div>
       </section>
 
       <div className="a-cols">
         <section className="a-card">
-          <div className="a-card-head"><h2>Informationen</h2></div>
+          <div className="a-card-head"><h2>{t("user.info")}</h2></div>
           <dl className="a-dl">
-            <dt>E-Mail</dt>
+            <dt>{t("user.email")}</dt>
             <dd className="a-break">{user.email}</dd>
-            <dt>Name</dt>
+            <dt>{t("user.name")}</dt>
             <dd>{user.name ?? <span className="a-muted">–</span>}</dd>
-            <dt>Rolle</dt>
+            <dt>{t("user.role")}</dt>
             <dd><RoleBadge role={user.role} /></dd>
-            <dt>Customer seit</dt>
-            <dd className="a-num">{user.customerSince ? formatDate(user.customerSince) : <span className="a-muted">Noch kein Kauf</span>}</dd>
-            <dt>Registriert</dt>
+            <dt>{t("user.customerSince")}</dt>
+            <dd className="a-num">{user.customerSince ? formatDate(user.customerSince) : <span className="a-muted">{t("user.noPurchase")}</span>}</dd>
+            <dt>{t("user.registered")}</dt>
             <dd className="a-num">{formatDateTime(user.createdAt)}</dd>
-            <dt>Zuletzt geändert</dt>
+            <dt>{t("user.updated")}</dt>
             <dd className="a-num">{formatDateTime(user.updatedAt)}</dd>
-            <dt>Benutzer-ID</dt>
+            <dt>{t("user.userId")}</dt>
             <dd><code className="a-key">{user.id}</code></dd>
           </dl>
         </section>
 
         <section className="a-card">
-          <div className="a-card-head"><h2>Aktionen</h2></div>
+          <div className="a-card-head"><h2>{t("user.actions")}</h2></div>
           <div className="a-action-block">
-            <h3>Rolle</h3>
+            <h3>{t("user.roleTitle")}</h3>
             {isSelf ? (
-              <p className="a-sub">Du kannst dir die Admin-Rolle nicht selbst entziehen.</p>
+              <p className="a-sub">{t("user.cannotDemoteSelf")}</p>
             ) : user.role === "ADMIN" ? (
               <>
-                <p className="a-sub">Entzieht den Zugriff auf das Admin-Panel.</p>
+                <p className="a-sub">{t("user.revokeInfo")}</p>
                 <ConfirmAction
                   action={setUserRole}
                   fields={{ id: user.id, role: "USER" }}
-                  label="Admin-Rolle entziehen"
-                  question="Wirklich zum normalen User machen?"
-                  confirmLabel="Ja, entziehen"
+                  label={t("user.revokeLabel")}
+                  question={t("user.revokeQuestion")}
+                  confirmLabel={t("user.revokeConfirm")}
                   variant="danger"
                 />
               </>
             ) : (
               <>
-                <p className="a-sub">Gibt vollen Zugriff auf das Admin-Panel.</p>
+                <p className="a-sub">{t("user.grantInfo")}</p>
                 <ConfirmAction
                   action={setUserRole}
                   fields={{ id: user.id, role: "ADMIN" }}
-                  label="Zum Admin machen"
-                  question="Wirklich Admin-Rechte vergeben?"
-                  confirmLabel="Ja, Admin machen"
+                  label={t("user.grantLabel")}
+                  question={t("user.grantQuestion")}
+                  confirmLabel={t("user.grantConfirm")}
                 />
               </>
             )}
           </div>
 
           <div className="a-action-block">
-            <h3>Sperre</h3>
+            <h3>{t("user.banTitle")}</h3>
             {isSelf ? (
-              <p className="a-sub">Du kannst dich nicht selbst sperren.</p>
+              <p className="a-sub">{t("user.cannotBanSelf")}</p>
             ) : user.banned ? (
               <>
-                <p className="a-sub">Der Benutzer ist gesperrt und kann sich nicht anmelden.</p>
+                <p className="a-sub">{t("user.bannedInfo")}</p>
                 <ConfirmAction
                   action={setUserBanned}
                   fields={{ id: user.id, banned: "false" }}
-                  label="Sperre aufheben"
-                  question="Sperre wirklich aufheben?"
-                  confirmLabel="Ja, entsperren"
+                  label={t("user.unbanLabel")}
+                  question={t("user.unbanQuestion")}
+                  confirmLabel={t("user.unbanConfirm")}
                 />
               </>
             ) : (
               <>
-                <p className="a-sub">Gesperrte Benutzer werden sofort abgemeldet und können sich nicht mehr anmelden.</p>
+                <p className="a-sub">{t("user.banInfo")}</p>
                 <ConfirmAction
                   action={setUserBanned}
                   fields={{ id: user.id, banned: "true" }}
-                  label="Benutzer sperren"
-                  question="Benutzer wirklich sperren?"
-                  confirmLabel="Ja, sperren"
+                  label={t("user.banLabel")}
+                  question={t("user.banQuestion")}
+                  confirmLabel={t("user.banConfirm")}
                   variant="danger"
                 />
               </>
@@ -145,20 +149,20 @@ export default async function UserDetail({ params }: Props) {
 
       <section className="a-card a-card-flush">
         <div className="a-card-head a-pad">
-          <h2>Bestellungen <span className="a-count a-num">{user.orders.length}</span></h2>
+          <h2>{t("user.orders")} <span className="a-count a-num">{user.orders.length}</span></h2>
         </div>
         {user.orders.length === 0 ? (
-          <p className="a-empty">Dieser Benutzer hat noch keine Bestellungen.</p>
+          <p className="a-empty">{t("user.noOrders")}</p>
         ) : (
           <div className="a-table-wrap">
             <table className="a-table">
               <thead>
                 <tr>
-                  <th>Bestellung</th>
-                  <th>Datum</th>
-                  <th className="r">Artikel</th>
-                  <th className="r">Summe</th>
-                  <th>Status</th>
+                  <th>{t("table.order")}</th>
+                  <th>{t("table.date")}</th>
+                  <th className="r">{t("table.items")}</th>
+                  <th className="r">{t("table.total")}</th>
+                  <th>{t("table.status")}</th>
                 </tr>
               </thead>
               <tbody>

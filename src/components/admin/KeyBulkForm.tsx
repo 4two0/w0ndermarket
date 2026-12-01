@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useFormState } from "react-dom";
 import { addKeys } from "@/lib/admin-actions";
+import { useT } from "@/lib/i18n/client";
 import FormMessage from "./FormMessage";
 import SubmitButton from "./SubmitButton";
 
@@ -12,6 +13,7 @@ export default function KeyBulkForm({ productId, variants }: { productId: string
   const [state, formAction] = useFormState(addKeys, null);
   const formRef = useRef<HTMLFormElement>(null);
   const keysRef = useRef<HTMLTextAreaElement>(null);
+  const t = useT("admin");
 
   // Nach Erfolg nur das Key-Feld leeren – die gewählte Laufzeit bleibt für den nächsten Durchgang stehen.
   useEffect(() => {
@@ -22,36 +24,36 @@ export default function KeyBulkForm({ productId, variants }: { productId: string
     <form ref={formRef} action={formAction} className="a-form">
       <input type="hidden" name="productId" value={productId} />
       <label className="a-field">
-        <span>Laufzeit *</span>
+        <span>{t("bulk.duration")}</span>
         <select name="variantId" className="a-input a-select" required defaultValue={variants.length === 1 ? variants[0].id : ""}>
           <option value="" disabled>
-            Bitte Laufzeit wählen …
+            {t("bulk.choose")}
           </option>
           {variants.map((v) => (
             <option key={v.id} value={v.id}>
               {v.label}
-              {v.active ? "" : " (inaktiv)"}
+              {v.active ? "" : t("bulk.inactiveSuffix")}
             </option>
           ))}
         </select>
-        <small className="a-hint">Die Keys landen im Pool dieser Laufzeit und werden nur bei deren Kauf ausgeliefert.</small>
+        <small className="a-hint">{t("bulk.durationHint")}</small>
       </label>
       <label className="a-field">
-        <span>Keys hinzufügen (ein Key bzw. ein Zugang pro Zeile)</span>
+        <span>{t("bulk.keysLabel")}</span>
         <textarea
           ref={keysRef}
           name="keys"
           rows={8}
           className="a-input a-mono"
-          placeholder={"XXXX-XXXX-XXXX-XXXX\nbenutzer@mail.de:passwort"}
+          placeholder={t("bulk.placeholder")}
           spellCheck={false}
           autoComplete="off"
         />
-        <small className="a-hint">Leerzeilen werden ignoriert, Duplikate im Pool dieses Produkts (alle Laufzeiten) übersprungen.</small>
+        <small className="a-hint">{t("bulk.keysHint")}</small>
       </label>
       <div className="a-form-actions">
-        <SubmitButton className="a-btn a-btn-primary" pendingText="Wird hinzugefügt …">
-          Keys hinzufügen
+        <SubmitButton className="a-btn a-btn-primary" pendingText={t("bulk.pending")}>
+          {t("bulk.submit")}
         </SubmitButton>
       </div>
       <FormMessage state={state} />

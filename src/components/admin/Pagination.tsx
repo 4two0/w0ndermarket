@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useT } from "@/lib/i18n/client";
 
 type Props = {
   page: number;
@@ -16,19 +19,20 @@ function href(basePath: string, params: Record<string, string>, page: number): s
 }
 
 export default function Pagination({ page, totalPages, basePath, params }: Props) {
+  const t = useT("admin");
   if (totalPages <= 1) return null;
   return (
-    <nav className="a-pager" aria-label="Seiten">
+    <nav className="a-pager" aria-label={t("pager.aria")}>
       {page > 1 ? (
-        <Link className="a-btn a-btn-sm" href={href(basePath, params, page - 1)}>← Zurück</Link>
+        <Link className="a-btn a-btn-sm" href={href(basePath, params, page - 1)}>{t("pager.prev")}</Link>
       ) : (
-        <span className="a-btn a-btn-sm is-disabled" aria-disabled="true">← Zurück</span>
+        <span className="a-btn a-btn-sm is-disabled" aria-disabled="true">{t("pager.prev")}</span>
       )}
-      <span className="a-pager-info">Seite {page} von {totalPages}</span>
+      <span className="a-pager-info">{t("pager.info", { page, total: totalPages })}</span>
       {page < totalPages ? (
-        <Link className="a-btn a-btn-sm" href={href(basePath, params, page + 1)}>Weiter →</Link>
+        <Link className="a-btn a-btn-sm" href={href(basePath, params, page + 1)}>{t("pager.next")}</Link>
       ) : (
-        <span className="a-btn a-btn-sm is-disabled" aria-disabled="true">Weiter →</span>
+        <span className="a-btn a-btn-sm is-disabled" aria-disabled="true">{t("pager.next")}</span>
       )}
     </nav>
   );

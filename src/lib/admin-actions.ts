@@ -5,11 +5,17 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { DURATIONS, durationLabel, type DurationCode } from "@/lib/durations";
+import { DURATIONS, type DurationCode } from "@/lib/durations";
+import { getDurationLabel, getT } from "@/lib/i18n/server";
+import type { Translator } from "@/lib/i18n/translate";
+import type { Messages } from "@/lib/i18n/messages";
 
 // Server Actions des Admin-Panels. Jede Action prüft zuerst requireAdmin().
 
 export type ActionState = { ok: boolean; message: string } | null;
+
+type AdminT = Translator<Messages["admin"]>;
+type DurationLabel = (code: string | null | undefined) => string;
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PRICE_RE = /^(\d{1,7})(?:[.,](\d{1,2}))?$/;
@@ -56,7 +62,7 @@ type ProductInput = {
   sortOrder: number;
 };
 
-function readProductInput(fd: FormData): { data?: ProductInput; error?: string } {
+function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error?: string } {
   const category = str(fd, "category");
   const title = str(fd, "title");
   const subtitle = str(fd, "subtitle");
@@ -65,23 +71,23 @@ function readProductInput(fd: FormData): { data?: ProductInput; error?: string }
   const featuresRaw = typeof fd.get("features") === "string" ? (fd.get("features") as string) : "";
   const sortRaw = str(fd, "sortOrder") || "0";
 
-  if (!category) return { error: "Bitte eine Kategorie angeben." };
-  if (category.length > 60) return { error: "Die Kategorie darf höchstens 60 Zeichen lang sein." };
-  if (!title) return { error: "Bitte einen Titel angeben." };
-  if (title.length > 120) return { error: "Der Titel darf höchstens 120 Zeichen lang sein." };
-  if (subtitle.length > 240) return { error: "Der Untertitel darf höchstens 240 Zeichen lang sein." };
+  if (!category) return { error: t("actions.categoryMissing") };
+  if (category.length > 60) return { error: t("actions.categoryTooLong", { max: 60 }) };
+  if (!title) return { error: t("actions.titleMissing") };
+  if (title.length > 120) return { error: t("actions.titleTooLong", { max: 120 }) };
+  if (subtitle.length > 240) return { error: t("actions.subtitleTooLong", { max: 240 }) };
 
-  if (!HEX_RE.test(color)) return { error: "Ungültige Farbe. Erwartet wird z. B. #3b82f6." };
-  if (badge.length > 30) return { error: "Das Badge darf höchstens 30 Zeichen lang sein." };
+  if (!HEX_RE.test(color)) return { error: t("actions.invalidColor") };
+  if (badge.length > 30) return { error: t("actions.badgeTooLong", { max: 30 }) };
 
-  if (!/^-?\d{1,6}$/.test(sortRaw)) return { error: "Die Sortierung muss eine ganze Zahl sein." };
+  if (!/^-?\d{1,6}$/.test(sortRaw)) return { error: t("actions.sortNotInteger") };
   const sortOrder = parseInt(sortRaw, 10);
 
   const features = featuresRaw
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  if (features.length > 30) return { error: "Höchstens 30 Features erlaubt." };
+  if (features.length > 30) return { error: t("actions.tooManyFeatures", { max: 30 }) };
 
   return {
     data: {
@@ -110,7 +116,11 @@ type VariantInput = {
  * Liest den Varianten-Abschnitt des Produktformulars. Feldnamen je Laufzeit:
  * variant_<CODE>_offered (Checkbox), variant_<CODE>_price, variant_<CODE>_active (Checkbox).
  */
-function readVariantInput(fd: FormData): { data?: VariantInput[]; error?: string } {
+function readVariantInput(
+  fd: FormData,
+  t: AdminT,
+  durationLabel: DurationLabel
+): { data?: VariantInput[]; error?: string } {
   const out: VariantInput[] = [];
   for (const duration of DURATIONS) {
     const offered = fd.get(`variant_${duration}_offered`) === "on";
@@ -121,13 +131,13 @@ function readVariantInput(fd: FormData): { data?: VariantInput[]; error?: string
     }
     const label = durationLabel(duration);
     const priceCents = parsePriceToCents(str(fd, `variant_${duration}_price`));
-    if (priceCents === null) return { error: `Ungültiger Preis für „${label}“. Beispiel: 12,99` };
+    if (priceCents === null) return { error: t("actions.invalidPrice", { duration: label }) };
     if (priceCents < 50) {
-      return { error: `Der Preis für „${label}“ muss mindestens 0,50 € betragen (Stripe-Minimum).` };
+      return { error: t("actions.priceTooLow", { duration: label }) };
     }
     out.push({ duration, offered, priceCents, active });
   }
-  if (!out.some((v) => v.offered)) return { error: "Bitte mindestens eine Laufzeit anbieten." };
+  if (!out.some((v) => v.offered)) return { error: t("actions.noDuration") };
   return { data: out };
 }
 
@@ -139,7 +149,8 @@ function readVariantInput(fd: FormData): { data?: VariantInput[]; error?: string
 async function saveVariants(
   tx: Prisma.TransactionClient,
   productId: string,
-  inputs: VariantInput[]
+  inputs: VariantInput[],
+  durationLabel: DurationLabel
 ): Promise<string[]> {
   const existing = await tx.productVariant.findMany({
     where: { productId },
@@ -172,24 +183,25 @@ async function saveVariants(
 
 export async function createProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
+  const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const id = str(fd, "id").toLowerCase();
-  if (!id) return fail("Bitte eine ID (Slug) angeben.");
+  if (!id) return fail(t("actions.idMissing"));
   if (id.length > 60 || !SLUG_RE.test(id)) {
-    return fail("Ungültige ID. Erlaubt sind Kleinbuchstaben, Ziffern und Bindestriche (z. B. mc-full).");
+    return fail(t("actions.idInvalid"));
   }
-  const parsed = readProductInput(fd);
-  if (!parsed.data) return fail(parsed.error ?? "Ungültige Eingabe.");
-  const variants = readVariantInput(fd);
-  if (!variants.data) return fail(variants.error ?? "Ungültige Laufzeiten.");
+  const parsed = readProductInput(fd, t);
+  if (!parsed.data) return fail(parsed.error ?? t("actions.invalidInput"));
+  const variants = readVariantInput(fd, t, durationLabel);
+  if (!variants.data) return fail(variants.error ?? t("actions.invalidDurations"));
 
   const exists = await db.product.findUnique({ where: { id }, select: { id: true } });
-  if (exists) return fail(`Ein Produkt mit der ID „${id}“ existiert bereits.`);
+  if (exists) return fail(t("actions.idExists", { id }));
 
   const productData = parsed.data;
   const variantData = variants.data;
   await db.$transaction(async (tx) => {
     await tx.product.create({ data: { id, ...productData } });
-    await saveVariants(tx, id, variantData);
+    await saveVariants(tx, id, variantData, durationLabel);
   });
   revalidateAdmin();
   revalidateShop();
@@ -198,37 +210,36 @@ export async function createProduct(_prev: ActionState, fd: FormData): Promise<A
 
 export async function updateProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
+  const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const id = str(fd, "id");
-  const parsed = readProductInput(fd);
-  if (!parsed.data) return fail(parsed.error ?? "Ungültige Eingabe.");
-  const variants = readVariantInput(fd);
-  if (!variants.data) return fail(variants.error ?? "Ungültige Laufzeiten.");
+  const parsed = readProductInput(fd, t);
+  if (!parsed.data) return fail(parsed.error ?? t("actions.invalidInput"));
+  const variants = readVariantInput(fd, t, durationLabel);
+  if (!variants.data) return fail(variants.error ?? t("actions.invalidDurations"));
 
   const exists = await db.product.findUnique({ where: { id }, select: { id: true } });
-  if (!exists) return fail("Produkt nicht gefunden.");
+  if (!exists) return fail(t("actions.productNotFound"));
 
   const productData = parsed.data;
   const variantData = variants.data;
   const keptInactive = await db.$transaction(async (tx) => {
     await tx.product.update({ where: { id }, data: productData });
-    return saveVariants(tx, id, variantData);
+    return saveVariants(tx, id, variantData, durationLabel);
   });
   revalidateAdmin();
   revalidateShop();
   if (keptInactive.length > 0) {
-    return done(
-      `Änderungen gespeichert. ${keptInactive.join(", ")}: nicht gelöscht, sondern deaktiviert, ` +
-        "weil bereits Keys oder Bestellungen zu dieser Laufzeit existieren."
-    );
+    return done(t("actions.savedWithDeactivated", { durations: keptInactive.join(", ") }));
   }
-  return done("Änderungen gespeichert.");
+  return done(t("actions.saved"));
 }
 
 export async function toggleProductActive(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
+  const t = await getT("admin");
   const id = str(fd, "id");
   const product = await db.product.findUnique({ where: { id }, select: { active: true } });
-  if (!product) return fail("Produkt nicht gefunden.");
+  if (!product) return fail(t("actions.productNotFound"));
   const updated = await db.product.update({
     where: { id },
     data: { active: !product.active },
@@ -236,22 +247,20 @@ export async function toggleProductActive(_prev: ActionState, fd: FormData): Pro
   });
   revalidateAdmin();
   revalidateShop();
-  return done(updated.active ? "Aktiviert." : "Deaktiviert.");
+  return done(updated.active ? t("actions.activated") : t("actions.deactivated"));
 }
 
 export async function deleteProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
+  const t = await getT("admin");
   const id = str(fd, "id");
   const product = await db.product.findUnique({
     where: { id },
     select: { id: true, _count: { select: { orderItems: true } } },
   });
-  if (!product) return fail("Produkt nicht gefunden.");
+  if (!product) return fail(t("actions.productNotFound"));
   if (product._count.orderItems > 0) {
-    return fail(
-      `Löschen nicht möglich: Das Produkt wurde bereits ${product._count.orderItems}× verkauft. ` +
-        "Deaktiviere es stattdessen, dann verschwindet es aus dem Shop."
-    );
+    return fail(t("actions.cannotDeleteSold", { count: product._count.orderItems }));
   }
   // Keys werden per onDelete: Cascade mitgelöscht.
   await db.product.delete({ where: { id } });
@@ -264,26 +273,27 @@ export async function deleteProduct(_prev: ActionState, fd: FormData): Promise<A
 
 export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
+  const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const productId = str(fd, "productId");
   const variantId = str(fd, "variantId");
   const raw = typeof fd.get("keys") === "string" ? (fd.get("keys") as string) : "";
 
   const product = await db.product.findUnique({ where: { id: productId }, select: { id: true } });
-  if (!product) return fail("Produkt nicht gefunden.");
-  if (!variantId) return fail("Bitte eine Laufzeit auswählen.");
+  if (!product) return fail(t("actions.productNotFound"));
+  if (!variantId) return fail(t("actions.chooseDuration"));
   const variant = await db.productVariant.findUnique({
     where: { id: variantId },
     select: { productId: true, duration: true },
   });
-  if (!variant || variant.productId !== productId) return fail("Ungültige Laufzeit für dieses Produkt.");
+  if (!variant || variant.productId !== productId) return fail(t("actions.invalidVariant"));
 
   const lines = raw
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  if (lines.length === 0) return fail("Bitte mindestens einen Key eingeben (ein Key pro Zeile).");
-  if (lines.length > 5000) return fail("Höchstens 5000 Keys pro Durchgang.");
-  if (lines.some((l) => l.length > 2000)) return fail("Ein Key darf höchstens 2000 Zeichen lang sein.");
+  if (lines.length === 0) return fail(t("actions.noKeys"));
+  if (lines.length > 5000) return fail(t("actions.tooManyKeys", { max: 5000 }));
+  if (lines.some((l) => l.length > 2000)) return fail(t("actions.keyTooLong", { max: 2000 }));
 
   // Duplikate gegen den gesamten Pool des Produkts über alle Laufzeiten
   // (inkl. bereits gelieferter Keys) prüfen.
@@ -309,63 +319,67 @@ export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionS
   revalidateAdmin();
   revalidateShop();
 
-  const addedTxt = `${fresh.length} ${fresh.length === 1 ? "Key" : "Keys"} für „${durationLabel(variant.duration)}“ hinzugefügt`;
-  const skippedTxt = skipped > 0 ? `, ${skipped} ${skipped === 1 ? "Duplikat" : "Duplikate"} übersprungen` : "";
+  const addedTxt = t("actions.keysAdded", { count: fresh.length, duration: durationLabel(variant.duration) });
+  const skippedTxt = skipped > 0 ? t("actions.duplicatesSkipped", { count: skipped }) : "";
   return { ok: fresh.length > 0, message: `${addedTxt}${skippedTxt}.` };
 }
 
 export async function deleteKey(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
+  const t = await getT("admin");
   const id = str(fd, "id");
   // Nur verfügbare (nicht gelieferte) Keys dürfen gelöscht werden.
   const res = await db.licenseKey.deleteMany({ where: { id, orderItemId: null } });
-  if (res.count === 0) return fail("Key nicht gefunden oder bereits ausgeliefert.");
+  if (res.count === 0) return fail(t("actions.keyNotFound"));
   revalidateAdmin();
   revalidateShop();
-  return done("Key gelöscht.");
+  return done(t("actions.keyDeleted"));
 }
 
 /* ───────────── Bestellungen ───────────── */
 
 export async function setOrderStatus(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
+  const t = await getT("admin");
   const id = str(fd, "id");
   const status = str(fd, "status");
-  if (status !== "PAID" && status !== "REFUNDED") return fail("Ungültiger Status.");
+  if (status !== "PAID" && status !== "REFUNDED") return fail(t("actions.invalidStatus"));
   const order = await db.order.findUnique({ where: { id }, select: { status: true } });
-  if (!order) return fail("Bestellung nicht gefunden.");
-  if (order.status === status) return done("Status ist bereits gesetzt.");
+  if (!order) return fail(t("actions.orderNotFound"));
+  if (order.status === status) return done(t("actions.statusUnchanged"));
   await db.order.update({ where: { id }, data: { status } });
   revalidateAdmin();
   revalidatePath("/account", "layout");
-  return done(status === "REFUNDED" ? "Bestellung als erstattet markiert." : "Bestellung wieder als bezahlt markiert.");
+  return done(status === "REFUNDED" ? t("actions.markedRefunded") : t("actions.markedPaid"));
 }
 
 /* ───────────── Benutzer ───────────── */
 
 export async function setUserRole(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const admin = await requireAdmin();
+  const t = await getT("admin");
   const id = str(fd, "id");
   const role = str(fd, "role");
-  if (role !== "USER" && role !== "ADMIN") return fail("Ungültige Rolle.");
+  if (role !== "USER" && role !== "ADMIN") return fail(t("actions.invalidRole"));
   if (id === admin.id && role !== "ADMIN") {
-    return fail("Du kannst dir die Admin-Rolle nicht selbst entziehen.");
+    return fail(t("actions.cannotDemoteSelf"));
   }
   const user = await db.user.findUnique({ where: { id }, select: { role: true } });
-  if (!user) return fail("Benutzer nicht gefunden.");
+  if (!user) return fail(t("actions.userNotFound"));
   await db.user.update({ where: { id }, data: { role } });
   revalidateAdmin();
-  return done(role === "ADMIN" ? "Benutzer ist jetzt Admin." : "Admin-Rolle entzogen.");
+  return done(role === "ADMIN" ? t("actions.nowAdmin") : t("actions.adminRevoked"));
 }
 
 export async function setUserBanned(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const admin = await requireAdmin();
+  const t = await getT("admin");
   const id = str(fd, "id");
   const banned = str(fd, "banned") === "true";
-  if (id === admin.id && banned) return fail("Du kannst dich nicht selbst sperren.");
+  if (id === admin.id && banned) return fail(t("actions.cannotBanSelf"));
   const user = await db.user.findUnique({ where: { id }, select: { id: true } });
-  if (!user) return fail("Benutzer nicht gefunden.");
+  if (!user) return fail(t("actions.userNotFound"));
   await db.user.update({ where: { id }, data: { banned } });
   revalidateAdmin();
-  return done(banned ? "Benutzer gesperrt." : "Sperre aufgehoben.");
+  return done(banned ? t("actions.banned") : t("actions.unbanned"));
 }

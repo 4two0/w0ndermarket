@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { parseFeatures } from "./format";
-import { durationLabel, sortByDuration } from "./durations";
+import { sortByDuration } from "./durations";
 
 // Produktkatalog aus der Datenbank = Single Source of Truth für Preise.
 // Preise stehen an den Varianten (Laufzeiten); jede Variante hat einen eigenen Key-Pool.
@@ -15,8 +15,8 @@ export type Category = string;
 /** Serialisierbare Laufzeit-Variante für Client Components (Shop). */
 export interface ProductVariantView {
   id: string;
+  /** Laufzeit-Code; Anzeigename im Client über useDurationLabel(). */
   duration: string;
-  label: string;
   priceCents: number;
   /** Freie Keys im Pool dieser Variante. */
   stock: number;
@@ -69,7 +69,6 @@ export async function getActiveProducts(): Promise<Product[]> {
     const variants = sortByDuration(p.variants).map((v) => ({
       id: v.id,
       duration: v.duration,
-      label: durationLabel(v.duration),
       priceCents: v.priceCents,
       stock: stock[v.id] ?? 0,
     }));

@@ -1,15 +1,10 @@
-import { formatEUR } from "@/lib/format";
+"use client";
+
+import { useMemo } from "react";
+import { INTL_TAGS } from "@/lib/i18n/config";
+import { useFormat, useLocale, useT } from "@/lib/i18n/client";
 
 export type RevenueDay = { key: string; cents: number };
-
-const dayLabel = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
-const weekdayLabel = new Intl.DateTimeFormat("de-DE", { weekday: "short", timeZone: "UTC" });
-const compact = new Intl.NumberFormat("de-DE", {
-  style: "currency",
-  currency: "EUR",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
 
 /** "Schöne" Obergrenze für die Achse (1, 2, 2.5, 5 × 10^n). */
 function niceMax(v: number): number {
@@ -26,6 +21,22 @@ function parseKey(key: string): Date {
 
 /** Einfaches Säulendiagramm (CSS), Werte maßstabsgetreu zur Achse. */
 export default function RevenueChart({ days, todayKey }: { days: RevenueDay[]; todayKey: string }) {
+  const t = useT("admin");
+  const locale = useLocale();
+  const { eur: formatEUR } = useFormat();
+  const { dayLabel, weekdayLabel, compact } = useMemo(() => {
+    const tag = INTL_TAGS[locale];
+    return {
+      dayLabel: new Intl.DateTimeFormat(tag, { day: "2-digit", month: "2-digit", timeZone: "UTC" }),
+      weekdayLabel: new Intl.DateTimeFormat(tag, { weekday: "short", timeZone: "UTC" }),
+      compact: new Intl.NumberFormat(tag, {
+        style: "currency",
+        currency: "EUR",
+        notation: "compact",
+        maximumFractionDigits: 1,
+      }),
+    };
+  }, [locale]);
   const max = niceMax(Math.max(0, ...days.map((d) => d.cents)));
   const total = days.reduce((s, d) => s + d.cents, 0);
   const ticks = [max, max / 2, 0];
@@ -33,11 +44,11 @@ export default function RevenueChart({ days, todayKey }: { days: RevenueDay[]; t
   return (
     <figure className="a-chart">
       <figcaption className="a-chart-head">
-        <span>Umsatz der letzten {days.length} Tage</span>
+        <span>{t("chart.title", { count: days.length })}</span>
         <b className="a-num">{formatEUR(total)}</b>
       </figcaption>
       <div className="a-chart-scroll">
-        <div className="a-chart-body" role="img" aria-label={`Säulendiagramm: Umsatz pro Tag, insgesamt ${formatEUR(total)}`}>
+        <div className="a-chart-body" role="img" aria-label={t("chart.aria", { total: formatEUR(total) })}>
           <div className="a-chart-axis" aria-hidden="true">
             {ticks.map((t) => (
               <span key={t}>{compact.format(t / 100)}</span>
@@ -68,11 +79,11 @@ export default function RevenueChart({ days, todayKey }: { days: RevenueDay[]; t
         </div>
       </div>
       <details className="a-chart-table">
-        <summary>Als Tabelle anzeigen</summary>
+        <summary>{t("chart.showTable")}</summary>
         <div className="a-table-wrap">
           <table className="a-table">
             <thead>
-              <tr><th>Tag</th><th className="r">Umsatz</th></tr>
+              <tr><th>{t("chart.day")}</th><th className="r">{t("chart.revenue")}</th></tr>
             </thead>
             <tbody>
               {days.map((d) => {

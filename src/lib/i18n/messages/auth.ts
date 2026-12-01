@@ -1,0 +1,130 @@
+// Anmeldung und Registrierung: Seiten, Formulare und Meldungen der Server Actions.
+
+const de = {
+  login: {
+    metaTitle: "Anmelden",
+    title: "Anmelden",
+    subtitle: "Melde dich an, um deine Bestellungen und Keys zu sehen.",
+    noAccount: "Noch kein Konto?",
+    registerLink: "Jetzt registrieren",
+    submit: "Anmelden",
+    pending: "Anmelden …",
+  },
+  register: {
+    metaTitle: "Registrieren",
+    title: "Konto erstellen",
+    subtitle: "Mit deinem ersten Kauf wirst du automatisch Customer.",
+    hasAccount: "Schon ein Konto?",
+    loginLink: "Anmelden",
+    submit: "Konto erstellen",
+    pending: "Konto wird erstellt …",
+  },
+  fields: {
+    email: "E-Mail",
+    password: "Passwort",
+    name: "Name",
+    optional: "(optional)",
+    confirm: "Passwort bestätigen",
+    minLength: "Mindestens {min} Zeichen.",
+  },
+  logoLink: "Zurück zum Shop",
+  errors: {
+    missingCredentials: "Bitte E-Mail und Passwort eingeben.",
+    tooManyAttempts: "Zu viele Anmeldeversuche. Bitte versuche es in 15 Minuten erneut.",
+    invalidCredentials: "E-Mail oder Passwort falsch.",
+    banned: "Dieses Konto ist gesperrt.",
+    invalidEmail: "Bitte gib eine gültige E-Mail-Adresse ein.",
+    passwordTooShort: "Das Passwort muss mindestens {min} Zeichen lang sein.",
+    passwordTooLong: "Das Passwort darf höchstens {max} Zeichen lang sein.",
+    passwordMismatch: "Die Passwörter stimmen nicht überein.",
+    emailTaken: "Zu dieser E-Mail-Adresse existiert bereits ein Konto. Bitte melde dich an.",
+    registerFailed: "Registrierung fehlgeschlagen. Bitte versuche es später erneut.",
+  },
+};
+
+const en: typeof de = {
+  login: {
+    metaTitle: "Log in",
+    title: "Log in",
+    subtitle: "Log in to see your orders and keys.",
+    noAccount: "Don't have an account yet?",
+    registerLink: "Sign up now",
+    submit: "Log in",
+    pending: "Logging in …",
+  },
+  register: {
+    metaTitle: "Sign up",
+    title: "Create an account",
+    subtitle: "Your first purchase automatically makes you a Customer.",
+    hasAccount: "Already have an account?",
+    loginLink: "Log in",
+    submit: "Create account",
+    pending: "Creating your account …",
+  },
+  fields: {
+    email: "Email",
+    password: "Password",
+    name: "Name",
+    optional: "(optional)",
+    confirm: "Confirm password",
+    minLength: "At least {min} characters.",
+  },
+  logoLink: "Back to the shop",
+  errors: {
+    missingCredentials: "Please enter your email and password.",
+    tooManyAttempts: "Too many login attempts. Please try again in 15 minutes.",
+    invalidCredentials: "Incorrect email or password.",
+    banned: "This account has been suspended.",
+    invalidEmail: "Please enter a valid email address.",
+    passwordTooShort: "Your password must be at least {min} characters long.",
+    passwordTooLong: "Your password can be at most {max} characters long.",
+    passwordMismatch: "The passwords don't match.",
+    emailTaken: "An account with this email address already exists. Please log in.",
+    registerFailed: "Sign-up failed. Please try again later.",
+  },
+};
+
+const fr: typeof de = {
+  login: {
+    metaTitle: "Connexion",
+    title: "Connexion",
+    subtitle: "Connectez-vous pour voir vos commandes et vos clés.",
+    noAccount: "Pas encore de compte ?",
+    registerLink: "Inscrivez-vous",
+    submit: "Se connecter",
+    pending: "Connexion …",
+  },
+  register: {
+    metaTitle: "Inscription",
+    title: "Créer un compte",
+    subtitle: "Dès votre premier achat, vous devenez automatiquement Customer.",
+    hasAccount: "Vous avez déjà un compte ?",
+    loginLink: "Se connecter",
+    submit: "Créer mon compte",
+    pending: "Création du compte …",
+  },
+  fields: {
+    email: "E-mail",
+    password: "Mot de passe",
+    name: "Nom",
+    optional: "(facultatif)",
+    confirm: "Confirmer le mot de passe",
+    minLength: "Au moins {min} caractères.",
+  },
+  logoLink: "Retour à la boutique",
+  errors: {
+    missingCredentials: "Veuillez saisir votre e-mail et votre mot de passe.",
+    tooManyAttempts: "Trop de tentatives de connexion. Veuillez réessayer dans 15 minutes.",
+    invalidCredentials: "E-mail ou mot de passe incorrect.",
+    banned: "Ce compte est suspendu.",
+    invalidEmail: "Veuillez saisir une adresse e-mail valide.",
+    passwordTooShort: "Le mot de passe doit contenir au moins {min} caractères.",
+    passwordTooLong: "Le mot de passe ne peut pas dépasser {max} caractères.",
+    passwordMismatch: "Les mots de passe ne correspondent pas.",
+    emailTaken: "Un compte existe déjà avec cette adresse e-mail. Veuillez vous connecter.",
+    registerFailed: "L'inscription a échoué. Veuillez réessayer plus tard.",
+  },
+};
+
+const auth = { de, en, fr };
+export default auth;

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useFormState } from "react-dom";
 import type { ActionState } from "@/lib/admin-actions";
+import { useT } from "@/lib/i18n/client";
 import FormMessage from "./FormMessage";
 import SubmitButton from "./SubmitButton";
 
@@ -22,12 +23,13 @@ export default function ConfirmAction({
   action,
   fields,
   label,
-  confirmLabel = "Ja, bestätigen",
-  question = "Wirklich fortfahren?",
-  pendingText = "Bitte warten …",
+  confirmLabel,
+  question,
+  pendingText,
   variant = "default",
   size = "md",
 }: Props) {
+  const t = useT("admin");
   const [state, formAction] = useFormState(action, null);
   const [confirming, setConfirming] = useState(false);
 
@@ -49,12 +51,15 @@ export default function ConfirmAction({
           {Object.entries(fields).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}
-          <span className="a-confirm-q">{question}</span>
-          <SubmitButton className={`a-btn${variant === "default" ? " a-btn-primary" : variantCls}${sizeCls}`} pendingText={pendingText}>
-            {confirmLabel}
+          <span className="a-confirm-q">{question ?? t("confirm.question")}</span>
+          <SubmitButton
+            className={`a-btn${variant === "default" ? " a-btn-primary" : variantCls}${sizeCls}`}
+            pendingText={pendingText ?? t("confirm.pending")}
+          >
+            {confirmLabel ?? t("confirm.confirm")}
           </SubmitButton>
           <button type="button" className={`a-btn a-btn-ghost${sizeCls}`} onClick={() => setConfirming(false)}>
-            Abbrechen
+            {t("confirm.cancel")}
           </button>
         </form>
       )}

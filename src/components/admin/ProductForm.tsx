@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useFormState } from "react-dom";
 import { createProduct, updateProduct } from "@/lib/admin-actions";
-import { DURATIONS, DURATION_LABELS, defaultDurationsFor, type DurationCode } from "@/lib/durations";
+import { DURATIONS, defaultDurationsFor, type DurationCode } from "@/lib/durations";
+import { useDurationLabel, useT } from "@/lib/i18n/client";
 import FormMessage from "./FormMessage";
 import SubmitButton from "./SubmitButton";
 
@@ -42,6 +43,8 @@ type Props = {
 
 export default function ProductForm({ mode, initial, categories, notice }: Props) {
   const [state, formAction] = useFormState(mode === "create" ? createProduct : updateProduct, null);
+  const t = useT("admin");
+  const durationLabel = useDurationLabel();
   const [color, setColor] = useState(initial.color);
   const [title, setTitle] = useState(initial.title);
   const [badge, setBadge] = useState(initial.badge);
@@ -71,7 +74,7 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
       <div className="a-form-grid">
         {mode === "create" ? (
           <label className="a-field">
-            <span>ID / Slug *</span>
+            <span>{t("form.idLabel")}</span>
             <input
               name="id"
               className="a-input a-mono"
@@ -79,24 +82,24 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
               required
               maxLength={60}
               pattern="[a-z0-9]+(-[a-z0-9]+)*"
-              placeholder="z. B. mc-full"
+              placeholder={t("form.idPlaceholder")}
               autoComplete="off"
               spellCheck={false}
             />
-            <small className="a-hint">Nur Kleinbuchstaben, Ziffern und Bindestriche. Später nicht mehr änderbar.</small>
+            <small className="a-hint">{t("form.idHint")}</small>
           </label>
         ) : (
           <div className="a-field">
-            <span>ID / Slug</span>
+            <span>{t("form.idLabelReadonly")}</span>
             <input type="hidden" name="id" value={initial.id} />
             <code className="a-input a-mono a-readonly">{initial.id}</code>
-            <small className="a-hint">Die ID kann nach dem Anlegen nicht geändert werden.</small>
+            <small className="a-hint">{t("form.idReadonlyHint")}</small>
           </div>
         )}
 
         <label className="a-field">
-          <span>Kategorie *</span>
-          <input name="category" className="a-input" list="a-categories" defaultValue={initial.category} onChange={(e) => onCategoryChange(e.target.value)} required maxLength={60} placeholder="z. B. Mod-Menüs" />
+          <span>{t("form.category")}</span>
+          <input name="category" className="a-input" list="a-categories" defaultValue={initial.category} onChange={(e) => onCategoryChange(e.target.value)} required maxLength={60} placeholder={t("form.categoryPlaceholder")} />
           <datalist id="a-categories">
             {categories.map((c) => (
               <option key={c} value={c} />
@@ -105,25 +108,22 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
         </label>
 
         <label className="a-field a-span-2">
-          <span>Titel *</span>
+          <span>{t("form.title")}</span>
           <input name="title" className="a-input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} />
         </label>
 
         <label className="a-field a-span-2">
-          <span>Untertitel</span>
+          <span>{t("form.subtitle")}</span>
           <input name="subtitle" className="a-input" defaultValue={initial.subtitle} maxLength={240} />
         </label>
 
         <fieldset className="a-variants a-span-2">
-          <legend>Laufzeiten &amp; Preise *</legend>
-          <small className="a-hint">
-            Jede Laufzeit hat einen eigenen Preis und einen eigenen Key-Pool. Mindestens eine Laufzeit anbieten.
-            Laufzeiten mit Keys oder Bestellungen werden beim Entfernen nur deaktiviert.
-          </small>
+          <legend>{t("form.variantsLegend")}</legend>
+          <small className="a-hint">{t("form.variantsHint")}</small>
           <div className="a-variant-rows">
             {DURATIONS.map((code) => {
               const v = variants.find((x) => x.duration === code)!;
-              const label = DURATION_LABELS[code];
+              const label = durationLabel(code);
               const locked = v.totalKeys > 0 || v.sold > 0;
               return (
                 <div key={code} className={`a-variant-row${v.offered ? "" : " is-off"}`}>
@@ -136,7 +136,7 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
                     />
                     <span>
                       {label}
-                      <small className="a-hint a-variant-sub">angeboten</small>
+                      <small className="a-hint a-variant-sub">{t("form.offered")}</small>
                     </span>
                   </label>
                   <div className="a-field a-variant-price">
@@ -149,9 +149,9 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
                         required={v.offered}
                         disabled={!v.offered}
                         inputMode="decimal"
-                        placeholder="12,99"
+                        placeholder={t("form.pricePlaceholder")}
                         pattern="\d{1,7}([.,]\d{1,2})?"
-                        aria-label={`Preis ${label} in EUR`}
+                        aria-label={t("form.priceAria", { duration: label })}
                       />
                       <span aria-hidden="true">€</span>
                     </div>
@@ -164,11 +164,11 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
                       disabled={!v.offered}
                       onChange={(e) => updateVariant(code, { active: e.target.checked })}
                     />
-                    <span>aktiv</span>
+                    <span>{t("form.active")}</span>
                   </label>
                   <small className="a-hint a-variant-meta">
                     {mode === "edit" && (v.offered || locked)
-                      ? `${v.availableKeys} frei · ${v.sold}× verkauft${!v.offered && locked ? " · wird nur deaktiviert" : ""}`
+                      ? `${t("form.variantMeta", { available: v.availableKeys, sold: v.sold })}${!v.offered && locked ? t("form.variantOnlyDeactivated") : ""}`
                       : ""}
                   </small>
                 </div>
@@ -178,13 +178,13 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
         </fieldset>
 
         <label className="a-field">
-          <span>Sortierung</span>
+          <span>{t("form.sortOrder")}</span>
           <input name="sortOrder" type="number" step={1} className="a-input a-num" defaultValue={initial.sortOrder} />
-          <small className="a-hint">Kleinere Zahl = weiter oben im Shop.</small>
+          <small className="a-hint">{t("form.sortOrderHint")}</small>
         </label>
 
         <label className="a-field">
-          <span>Farbe</span>
+          <span>{t("form.color")}</span>
           <div className="a-color-row">
             <input name="color" type="color" className="a-color" value={color} onChange={(e) => setColor(e.target.value)} />
             <code className="a-mono">{color}</code>
@@ -192,32 +192,32 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
         </label>
 
         <label className="a-field">
-          <span>Badge (optional)</span>
-          <input name="badge" className="a-input" value={badge} onChange={(e) => setBadge(e.target.value)} maxLength={30} placeholder="z. B. NEU" />
+          <span>{t("form.badge")}</span>
+          <input name="badge" className="a-input" value={badge} onChange={(e) => setBadge(e.target.value)} maxLength={30} placeholder={t("form.badgePlaceholder")} />
         </label>
 
         <label className="a-field a-span-2">
-          <span>Features (eines pro Zeile)</span>
+          <span>{t("form.features")}</span>
           <textarea name="features" className="a-input" rows={6} defaultValue={initial.features} />
         </label>
 
         <label className="a-check a-span-2">
           <input name="active" type="checkbox" defaultChecked={initial.active} />
-          <span>Aktiv (im Shop sichtbar)</span>
+          <span>{t("form.activeVisible")}</span>
         </label>
       </div>
 
-      <div className="a-preview" aria-label="Vorschau">
+      <div className="a-preview" aria-label={t("form.previewAria")}>
         <div className="a-preview-thumb" style={{ background: `linear-gradient(135deg, ${color}, #0b0e18)` }}>
           {badge ? <span className="a-preview-tag">{badge}</span> : null}
-          <span>{(title || "Titel").slice(0, 2).toUpperCase()}</span>
+          <span>{(title || t("form.previewTitle")).slice(0, 2).toUpperCase()}</span>
         </div>
-        <small className="a-hint">Vorschau der Kachelfarbe</small>
+        <small className="a-hint">{t("form.previewHint")}</small>
       </div>
 
       <div className="a-form-actions a-span-2">
-        <SubmitButton className="a-btn a-btn-primary" pendingText={mode === "create" ? "Wird angelegt …" : "Wird gespeichert …"}>
-          {mode === "create" ? "Produkt anlegen" : "Änderungen speichern"}
+        <SubmitButton className="a-btn a-btn-primary" pendingText={mode === "create" ? t("form.creating") : t("common.saving")}>
+          {mode === "create" ? t("form.create") : t("form.save")}
         </SubmitButton>
       </div>
       <FormMessage state={shown} />

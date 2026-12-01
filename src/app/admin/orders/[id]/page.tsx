@@ -2,17 +2,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { formatDateTime, formatEUR } from "@/lib/format";
+import { getDurationLabel, getFormat, getT } from "@/lib/i18n/server";
 import { setOrderStatus } from "@/lib/admin-actions";
 import ConfirmAction from "@/components/admin/ConfirmAction";
 import { OrderStatusBadge } from "@/components/admin/StatusBadge";
 import { safeDecode } from "@/components/admin/utils";
-import { durationLabel } from "@/lib/durations";
 
 type Props = { params: { id: string } };
 
 export default async function OrderDetail({ params }: Props) {
   await requireAdmin();
+  const [t, { eur: formatEUR, dateTime: formatDateTime }, durationLabel] = await Promise.all([
+    getT("admin"),
+    getFormat(),
+    getDurationLabel(),
+  ]);
   const order = await db.order.findUnique({
     where: { id: safeDecode(params.id) },
     include: {
@@ -31,8 +35,10 @@ export default async function OrderDetail({ params }: Props) {
     <div className="a-page">
       <header className="a-head">
         <div>
-          <Link href="/admin/orders" className="a-back">← Bestellungen</Link>
-          <h1 className="a-title">Bestellung <span className="a-mono">{order.id}</span></h1>
+          <Link href="/admin/orders" className="a-back">{t("order.back")}</Link>
+          <h1 className="a-title">
+            {t.rich("order.title", { id: (chunks) => <span className="a-mono">{chunks}</span> }, { id: order.id })}
+          </h1>
           <p className="a-sub">{formatDateTime(order.createdAt)}</p>
         </div>
         <OrderStatusBadge status={order.status} />
@@ -40,58 +46,55 @@ export default async function OrderDetail({ params }: Props) {
 
       <div className="a-cols">
         <section className="a-card">
-          <div className="a-card-head"><h2>Details</h2></div>
+          <div className="a-card-head"><h2>{t("order.details")}</h2></div>
           <dl className="a-dl">
-            <dt>Kunden-E-Mail</dt>
+            <dt>{t("order.customerEmail")}</dt>
             <dd><a href={`mailto:${order.email}`} className="a-link">{order.email}</a></dd>
-            <dt>Benutzerkonto</dt>
+            <dt>{t("order.userAccount")}</dt>
             <dd>
               {order.user ? (
                 <Link href={`/admin/users/${order.user.id}`} className="a-link">
                   {order.user.name ? `${order.user.name} · ` : ""}{order.user.email}
-                  {order.user.banned ? " (gesperrt)" : ""}
+                  {order.user.banned ? t("order.bannedSuffix") : ""}
                 </Link>
               ) : (
-                <span className="a-muted">Gastbestellung</span>
+                <span className="a-muted">{t("order.guestOrder")}</span>
               )}
             </dd>
-            <dt>Stripe-Session</dt>
+            <dt>{t("order.stripeSession")}</dt>
             <dd><code className="a-key">{order.stripeSessionId}</code></dd>
-            <dt>Summe</dt>
+            <dt>{t("table.total")}</dt>
             <dd className="a-num"><b>{formatEUR(order.totalCents)}</b></dd>
-            <dt>Status</dt>
+            <dt>{t("table.status")}</dt>
             <dd><OrderStatusBadge status={order.status} /></dd>
           </dl>
         </section>
 
         <section className="a-card">
-          <div className="a-card-head"><h2>Status ändern</h2></div>
+          <div className="a-card-head"><h2>{t("order.changeStatus")}</h2></div>
           {order.status === "PAID" ? (
             <>
-              <p className="a-sub">
-                Markiert die Bestellung als erstattet. Die Erstattung selbst muss im Stripe-Dashboard ausgelöst werden;
-                ausgelieferte Keys bleiben der Bestellung zugeordnet.
-              </p>
+              <p className="a-sub">{t("order.refundInfo")}</p>
               <ConfirmAction
                 action={setOrderStatus}
                 fields={{ id: order.id, status: "REFUNDED" }}
-                label="Als erstattet markieren"
-                question="Bestellung wirklich als erstattet markieren?"
-                confirmLabel="Ja, erstattet"
-                pendingText="Wird gespeichert …"
+                label={t("order.markRefunded")}
+                question={t("order.refundQuestion")}
+                confirmLabel={t("order.refundConfirm")}
+                pendingText={t("common.saving")}
                 variant="danger"
               />
             </>
           ) : (
             <>
-              <p className="a-sub">Diese Bestellung ist als erstattet markiert und zählt nicht zum Umsatz.</p>
+              <p className="a-sub">{t("order.refundedInfo")}</p>
               <ConfirmAction
                 action={setOrderStatus}
                 fields={{ id: order.id, status: "PAID" }}
-                label="Wieder als bezahlt markieren"
-                question="Bestellung wieder als bezahlt markieren?"
-                confirmLabel="Ja, bezahlt"
-                pendingText="Wird gespeichert …"
+                label={t("order.markPaid")}
+                question={t("order.paidQuestion")}
+                confirmLabel={t("order.paidConfirm")}
+                pendingText={t("common.saving")}
               />
             </>
           )}
@@ -100,18 +103,18 @@ export default async function OrderDetail({ params }: Props) {
 
       <section className="a-card a-card-flush">
         <div className="a-card-head a-pad">
-          <h2>Artikel <span className="a-count a-num">{order.items.length}</span></h2>
-          {missing > 0 ? <span className="a-badge a-badge-warn">⚠ {missing} ohne Key</span> : null}
+          <h2>{t("order.items")} <span className="a-count a-num">{order.items.length}</span></h2>
+          {missing > 0 ? <span className="a-badge a-badge-warn">{t("order.missingKeys", { count: missing })}</span> : null}
         </div>
         <div className="a-table-wrap">
           <table className="a-table">
             <thead>
               <tr>
-                <th>Artikel</th>
-                <th>Laufzeit</th>
-                <th>Gelieferter Key</th>
-                <th>Geliefert am</th>
-                <th className="r">Preis</th>
+                <th>{t("table.items")}</th>
+                <th>{t("table.duration")}</th>
+                <th>{t("order.deliveredKey")}</th>
+                <th>{t("order.deliveredAt")}</th>
+                <th className="r">{t("table.price")}</th>
               </tr>
             </thead>
             <tbody>
@@ -123,7 +126,7 @@ export default async function OrderDetail({ params }: Props) {
                     <small className="a-mono a-muted">{i.productId}</small>
                   </td>
                   <td className="a-nowrap"><span className="a-badge a-badge-accent">{durationLabel(i.duration)}</span></td>
-                  <td>{i.key ? <code className="a-key">{i.key.value}</code> : <span className="a-badge a-badge-warn">⚠ Kein Key zugewiesen</span>}</td>
+                  <td>{i.key ? <code className="a-key">{i.key.value}</code> : <span className="a-badge a-badge-warn">{t("order.noKey")}</span>}</td>
                   <td className="a-nowrap a-num">{i.key?.deliveredAt ? formatDateTime(i.key.deliveredAt) : "–"}</td>
                   <td className="r a-num a-nowrap">{formatEUR(i.unitCents)}</td>
                 </tr>
@@ -131,7 +134,7 @@ export default async function OrderDetail({ params }: Props) {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={4} className="r"><b>Gesamt</b></td>
+                <td colSpan={4} className="r"><b>{t("order.total")}</b></td>
                 <td className="r a-num a-nowrap"><b>{formatEUR(order.totalCents)}</b></td>
               </tr>
             </tfoot>

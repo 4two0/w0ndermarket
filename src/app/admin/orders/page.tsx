@@ -2,17 +2,20 @@ import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { formatDateTime, formatEUR } from "@/lib/format";
+import { getFormat, getT } from "@/lib/i18n/server";
 import Pagination from "@/components/admin/Pagination";
 import { OrderStatusBadge } from "@/components/admin/StatusBadge";
 import { firstParam, pageParam, shortId } from "@/components/admin/utils";
 
 const PER_PAGE = 25;
 
+const num = (chunks: string) => <span className="a-num">{chunks}</span>;
+
 type Props = { searchParams: Record<string, string | string[] | undefined> };
 
 export default async function AdminOrders({ searchParams }: Props) {
   await requireAdmin();
+  const [t, tc, fmt] = await Promise.all([getT("admin"), getT("common"), getFormat()]);
   const q = firstParam(searchParams.q).trim().slice(0, 200);
   const statusRaw = firstParam(searchParams.status);
   const status = statusRaw === "PAID" || statusRaw === "REFUNDED" ? statusRaw : "";
@@ -57,10 +60,10 @@ export default async function AdminOrders({ searchParams }: Props) {
     <div className="a-page">
       <header className="a-head">
         <div>
-          <h1 className="a-title">Bestellungen</h1>
+          <h1 className="a-title">{t("orders.title")}</h1>
           <p className="a-sub">
-            <span className="a-num">{count}</span> {count === 1 ? "Bestellung" : "Bestellungen"}
-            {status !== "REFUNDED" ? <> · Umsatz (bezahlt): <span className="a-num">{formatEUR(sums._sum.totalCents ?? 0)}</span></> : null}
+            {t.rich("orders.count", { num }, { count })}
+            {status !== "REFUNDED" ? t.rich("orders.revenuePaid", { num }, { sum: fmt.eur(sums._sum.totalCents ?? 0) }) : null}
           </p>
         </div>
       </header>
@@ -71,45 +74,45 @@ export default async function AdminOrders({ searchParams }: Props) {
           name="q"
           defaultValue={q}
           className="a-input"
-          placeholder="E-Mail, Bestell-ID oder Stripe-Session-ID"
-          aria-label="Bestellungen durchsuchen"
+          placeholder={t("orders.searchPlaceholder")}
+          aria-label={t("orders.searchAria")}
         />
-        <select name="status" defaultValue={status} className="a-input a-select" aria-label="Status filtern">
-          <option value="">Alle Status</option>
-          <option value="PAID">Bezahlt</option>
-          <option value="REFUNDED">Erstattet</option>
+        <select name="status" defaultValue={status} className="a-input a-select" aria-label={t("orders.statusAria")}>
+          <option value="">{t("orders.allStatus")}</option>
+          <option value="PAID">{tc("orderStatus.PAID")}</option>
+          <option value="REFUNDED">{tc("orderStatus.REFUNDED")}</option>
         </select>
-        <button type="submit" className="a-btn a-btn-primary">Suchen</button>
-        {q || status ? <Link href="/admin/orders" className="a-btn a-btn-ghost">Zurücksetzen</Link> : null}
+        <button type="submit" className="a-btn a-btn-primary">{t("common.search")}</button>
+        {q || status ? <Link href="/admin/orders" className="a-btn a-btn-ghost">{t("common.reset")}</Link> : null}
       </form>
 
       <section className="a-card a-card-flush">
         {orders.length === 0 ? (
-          <p className="a-empty">Keine Bestellungen gefunden.</p>
+          <p className="a-empty">{t("orders.empty")}</p>
         ) : (
           <div className="a-table-wrap">
             <table className="a-table">
               <thead>
                 <tr>
-                  <th>Bestellung</th>
-                  <th>Datum</th>
-                  <th>E-Mail</th>
-                  <th className="r">Artikel</th>
-                  <th className="r">Summe</th>
-                  <th>Status</th>
+                  <th>{t("table.order")}</th>
+                  <th>{t("table.date")}</th>
+                  <th>{t("table.email")}</th>
+                  <th className="r">{t("table.items")}</th>
+                  <th className="r">{t("table.total")}</th>
+                  <th>{t("table.status")}</th>
                 </tr>
               </thead>
               <tbody>
                 {orders.map((o) => (
                   <tr key={o.id}>
                     <td><Link href={`/admin/orders/${o.id}`} className="a-link a-mono">{shortId(o.id)}</Link></td>
-                    <td className="a-nowrap a-num">{formatDateTime(o.createdAt)}</td>
+                    <td className="a-nowrap a-num">{fmt.dateTime(o.createdAt)}</td>
                     <td className="a-ellipsis">
                       {o.email}
-                      {o.userId ? <small className="a-muted"> · Konto</small> : <small className="a-muted"> · Gast</small>}
+                      <small className="a-muted">{o.userId ? t("orders.withAccount") : t("orders.guest")}</small>
                     </td>
                     <td className="r a-num">{o._count.items}</td>
-                    <td className="r a-num a-nowrap">{formatEUR(o.totalCents)}</td>
+                    <td className="r a-num a-nowrap">{fmt.eur(o.totalCents)}</td>
                     <td><OrderStatusBadge status={o.status} /></td>
                   </tr>
                 ))}

@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { formatDateTime, formatEUR } from "@/lib/format";
+import { getDurationLabel, getFormat, getIntlTag, getT } from "@/lib/i18n/server";
 import RevenueChart from "@/components/admin/RevenueChart";
 import { OrderStatusBadge } from "@/components/admin/StatusBadge";
 import { berlinDayKey, lastBerlinDays } from "@/components/admin/utils";
-import { compareDurations, durationLabel } from "@/lib/durations";
+import { compareDurations } from "@/lib/durations";
 
 const DAY = 24 * 3600 * 1000;
 
 export default async function AdminDashboard() {
   await requireAdmin();
+  const [t, fmt, durationLabel, intlTag] = await Promise.all([getT("admin"), getFormat(), getDurationLabel(), getIntlTag()]);
+  const { eur: formatEUR, dateTime: formatDateTime } = fmt;
   const now = new Date();
   const since30 = new Date(now.getTime() - 30 * DAY);
   const since15 = new Date(now.getTime() - 15 * DAY);
@@ -56,29 +58,29 @@ export default async function AdminDashboard() {
       (a, b) =>
         a.available - b.available ||
         a.sortOrder - b.sortOrder ||
-        a.label.localeCompare(b.label, "de") ||
+        a.label.localeCompare(b.label, intlTag) ||
         compareDurations(a.duration, b.duration)
     );
 
   const kpis = [
-    { label: "Umsatz heute", value: formatEUR(todayCents) },
-    { label: "Umsatz 30 Tage", value: formatEUR(last30._sum.totalCents ?? 0) },
-    { label: "Umsatz gesamt", value: formatEUR(total._sum.totalCents ?? 0) },
-    { label: "Bestellungen (30 Tage)", value: String(last30._count) },
-    { label: "Customer", value: String(customers) },
-    { label: "Benutzer gesamt", value: String(usersTotal) },
+    { label: t("dashboard.revenueToday"), value: formatEUR(todayCents) },
+    { label: t("dashboard.revenue30"), value: formatEUR(last30._sum.totalCents ?? 0) },
+    { label: t("dashboard.revenueTotal"), value: formatEUR(total._sum.totalCents ?? 0) },
+    { label: t("dashboard.orders30"), value: fmt.number(last30._count) },
+    { label: t("dashboard.customers"), value: fmt.number(customers) },
+    { label: t("dashboard.usersTotal"), value: fmt.number(usersTotal) },
   ];
 
   return (
     <div className="a-page">
       <header className="a-head">
         <div>
-          <h1 className="a-title">Dashboard</h1>
-          <p className="a-sub">Überblick über Umsatz, Bestand und Bestellungen. Umsätze zählen nur bezahlte Bestellungen.</p>
+          <h1 className="a-title">{t("dashboard.title")}</h1>
+          <p className="a-sub">{t("dashboard.sub")}</p>
         </div>
       </header>
 
-      <section className="a-kpis" aria-label="Kennzahlen">
+      <section className="a-kpis" aria-label={t("common.kpiAria")}>
         {kpis.map((k) => (
           <div key={k.label} className="a-kpi">
             <span className="a-kpi-label">{k.label}</span>
@@ -94,11 +96,11 @@ export default async function AdminDashboard() {
       <div className="a-cols">
         <section className="a-card">
           <div className="a-card-head">
-            <h2>Niedriger Lagerbestand</h2>
-            <Link href="/admin/keys" className="a-link">Lagerbestand →</Link>
+            <h2>{t("dashboard.lowStock")}</h2>
+            <Link href="/admin/keys" className="a-link">{t("dashboard.stockLink")}</Link>
           </div>
           {lowStock.length === 0 ? (
-            <p className="a-empty">Alle aktiven Laufzeiten haben mindestens 3 verfügbare Keys.</p>
+            <p className="a-empty">{t("dashboard.allStocked")}</p>
           ) : (
             <ul className="a-list">
               {lowStock.map((p) => (
@@ -109,7 +111,7 @@ export default async function AdminDashboard() {
                       <small>{p.category}</small>
                     </span>
                     <span className={`a-badge ${p.available === 0 ? "a-badge-bad" : "a-badge-warn"}`}>
-                      {p.available === 0 ? "⚠ Ausverkauft" : `⚠ ${p.available} verfügbar`}
+                      {p.available === 0 ? t("dashboard.soldOut") : t("dashboard.availableCount", { count: p.available })}
                     </span>
                   </Link>
                 </li>
@@ -120,21 +122,21 @@ export default async function AdminDashboard() {
 
         <section className="a-card">
           <div className="a-card-head">
-            <h2>Neueste Bestellungen</h2>
-            <Link href="/admin/orders" className="a-link">Alle →</Link>
+            <h2>{t("dashboard.latest")}</h2>
+            <Link href="/admin/orders" className="a-link">{t("dashboard.allLink")}</Link>
           </div>
           {latest.length === 0 ? (
-            <p className="a-empty">Noch keine Bestellungen.</p>
+            <p className="a-empty">{t("dashboard.noOrders")}</p>
           ) : (
             <div className="a-table-wrap">
               <table className="a-table">
                 <thead>
                   <tr>
-                    <th>Datum</th>
-                    <th>E-Mail</th>
-                    <th className="r">Artikel</th>
-                    <th className="r">Summe</th>
-                    <th>Status</th>
+                    <th>{t("table.date")}</th>
+                    <th>{t("table.email")}</th>
+                    <th className="r">{t("table.items")}</th>
+                    <th className="r">{t("table.total")}</th>
+                    <th>{t("table.status")}</th>
                   </tr>
                 </thead>
                 <tbody>

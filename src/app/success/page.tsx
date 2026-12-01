@@ -1,12 +1,20 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { stripe } from "@/lib/stripe";
 import { getCurrentUser } from "@/lib/auth";
 import { fulfillCheckoutSession, findOrderByStripeSession, type FulfilledOrder } from "@/lib/fulfillment";
 import ClearCart from "@/components/ClearCart";
 import SiteHeader from "@/components/SiteHeader";
-import { durationLabel } from "@/lib/durations";
+import { getDurationLabel, getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t("common.pageTitle", { title: t("shop.success.metaTitle") }) };
+}
+
+const linkStyle = { color: "var(--accent-2)", fontWeight: 600 } as const;
 
 export default async function SuccessPage({
   searchParams,
@@ -14,7 +22,12 @@ export default async function SuccessPage({
   searchParams: { session_id?: string };
 }) {
   const sessionId = searchParams.session_id;
-  const user = await getCurrentUser();
+  const [user, t, tc, durationLabel] = await Promise.all([
+    getCurrentUser(),
+    getT("shop"),
+    getT("common"),
+    getDurationLabel(),
+  ]);
 
   let email = "";
   let order: FulfilledOrder | null = null;
@@ -51,12 +64,10 @@ export default async function SuccessPage({
             <>
               <div className="check">✓</div>
               <h1 className="chrome" style={{ marginBottom: 8 }}>
-                Vielen Dank für deinen Kauf!
+                {t("success.title")}
               </h1>
               <p style={{ color: "var(--muted)" }}>
-                {email && mailConfigured
-                  ? `Deine Lieferung wurde zusätzlich an ${email} gesendet.`
-                  : "Deine Lieferung steht unten bereit – bitte sicher abspeichern."}
+                {email && mailConfigured ? t("success.sentTo", { email }) : t("success.ready")}
               </p>
               <div className="keybox">
                 {order.items.map((item) => (
@@ -64,66 +75,63 @@ export default async function SuccessPage({
                     <div className="kt">
                       {item.title} · <span className="kdur">{durationLabel(item.duration)}</span>
                     </div>
-                    <code>{item.key ?? "Wird nachgeliefert – bitte kontaktiere den Support."}</code>
+                    <code>{item.key ?? t("success.keyPending")}</code>
                   </div>
                 ))}
               </div>
               {missingKeys > 0 && (
                 <p style={{ color: "var(--warn)", fontSize: ".9rem" }}>
-                  {missingKeys === 1
-                    ? "Ein Artikel war in der Zwischenzeit ausverkauft."
-                    : `${missingKeys} Artikel waren in der Zwischenzeit ausverkauft.`}{" "}
-                  Wir liefern so schnell wie möglich nach – bitte melde dich beim Support.
+                  {t("success.soldOutMeanwhile", { count: missingKeys })} {t("success.restock")}
                 </p>
               )}
               {user ? (
                 <p style={{ marginTop: 18 }}>
-                  <Link href="/account/orders" style={{ color: "var(--accent-2)", fontWeight: 600 }}>
-                    Zu deinen Bestellungen →
+                  <Link href="/account/orders" style={linkStyle}>
+                    {t("success.toOrders")}
                   </Link>
                 </p>
               ) : order.userId ? (
                 <p style={{ color: "var(--muted)", fontSize: ".9rem", marginTop: 18 }}>
-                  Diese Bestellung wurde deinem Konto zugeordnet.{" "}
-                  <Link href="/login?next=/account/orders" style={{ color: "var(--accent-2)", fontWeight: 600 }}>
-                    Einloggen
-                  </Link>
-                  , um sie jederzeit wiederzufinden.
+                  {t.rich("success.assigned", {
+                    link: (chunks) => (
+                      <Link href="/login?next=/account/orders" style={linkStyle}>
+                        {chunks}
+                      </Link>
+                    ),
+                  })}
                 </p>
               ) : (
                 <p style={{ color: "var(--muted)", fontSize: ".9rem", marginTop: 18 }}>
-                  Du hast als Gast bestellt – speichere deine Keys jetzt sicher ab. Tipp:{" "}
-                  <Link href="/register" style={{ color: "var(--accent-2)", fontWeight: 600 }}>
-                    Registriere dich
-                  </Link>{" "}
-                  (am besten mit derselben E-Mail-Adresse{email ? `, ${email}` : ""}) und kaufe künftig
-                  eingeloggt ein – dann findest du Bestellungen und Keys jederzeit in deinem Konto.
-                  Gastbestellungen werden aus Sicherheitsgründen nicht nachträglich verknüpft.
+                  {t.rich(
+                    email ? "success.guestWithEmail" : "success.guest",
+                    {
+                      link: (chunks) => (
+                        <Link href="/register" style={linkStyle}>
+                          {chunks}
+                        </Link>
+                      ),
+                    },
+                    { email }
+                  )}
                 </p>
               )}
             </>
           )}
           {state === "pending" && (
             <>
-              <h1 className="chrome">Zahlung wird verarbeitet …</h1>
-              <p style={{ color: "var(--muted)" }}>
-                Sobald die Zahlung bestätigt ist, wird deine Bestellung automatisch ausgeliefert.
-                Lade diese Seite in Kürze neu.
-              </p>
+              <h1 className="chrome">{t("success.pendingTitle")}</h1>
+              <p style={{ color: "var(--muted)" }}>{t("success.pendingText")}</p>
             </>
           )}
           {state === "error" && (
             <>
-              <h1 className="chrome">Bestellung nicht gefunden</h1>
-              <p style={{ color: "var(--muted)" }}>
-                Wir konnten diese Bestellung nicht laden. Bitte kontaktiere den Support, falls dir
-                Geld abgebucht wurde.
-              </p>
+              <h1 className="chrome">{t("success.errorTitle")}</h1>
+              <p style={{ color: "var(--muted)" }}>{t("success.errorText")}</p>
             </>
           )}
           <p style={{ marginTop: 24 }}>
             <Link className="btn-primary" href="/">
-              Zurück zum Shop
+              {tc("backToShop")}
             </Link>
           </p>
         </div>

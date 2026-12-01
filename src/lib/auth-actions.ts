@@ -12,6 +12,7 @@ import {
   startSession,
   verifyPassword,
 } from "./auth";
+import { getT } from "./i18n/server";
 
 // Server Actions für Login, Registrierung, Logout und Kontoeinstellungen.
 // Alle Formulare nutzen useFormState: (prevState, formData) => neuer State.
@@ -86,28 +87,29 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   const email = normalizeEmail(str(formData, "email"));
   const password = str(formData, "password");
   const next = safeNext(str(formData, "next"));
+  const t = await getT("auth");
 
   if (!email || !password) {
-    return { error: "Bitte E-Mail und Passwort eingeben." };
+    return { error: t("errors.missingCredentials") };
   }
 
   if (!registerAttempt(email)) {
-    return { error: "Zu viele Anmeldeversuche. Bitte versuche es in 15 Minuten erneut." };
+    return { error: t("errors.tooManyAttempts") };
   }
 
   const user = await db.user.findUnique({ where: { email } });
   if (!user) {
     await verifyPassword(password, await getDummyHash());
-    return { error: "E-Mail oder Passwort falsch." };
+    return { error: t("errors.invalidCredentials") };
   }
 
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) {
-    return { error: "E-Mail oder Passwort falsch." };
+    return { error: t("errors.invalidCredentials") };
   }
 
   if (user.banned) {
-    return { error: "Dieses Konto ist gesperrt." };
+    return { error: t("errors.banned") };
   }
 
   loginAttempts.delete(email);
@@ -121,23 +123,24 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
   const password = str(formData, "password");
   const confirm = str(formData, "confirm");
   const next = safeNext(str(formData, "next"));
+  const t = await getT("auth");
 
   if (!email || !EMAIL_RE.test(email) || email.length > 254) {
-    return { error: "Bitte gib eine gültige E-Mail-Adresse ein." };
+    return { error: t("errors.invalidEmail") };
   }
   if (password.length < MIN_PASSWORD) {
-    return { error: `Das Passwort muss mindestens ${MIN_PASSWORD} Zeichen lang sein.` };
+    return { error: t("errors.passwordTooShort", { min: MIN_PASSWORD }) };
   }
   if (password.length > MAX_PASSWORD) {
-    return { error: `Das Passwort darf höchstens ${MAX_PASSWORD} Zeichen lang sein.` };
+    return { error: t("errors.passwordTooLong", { max: MAX_PASSWORD }) };
   }
   if (password !== confirm) {
-    return { error: "Die Passwörter stimmen nicht überein." };
+    return { error: t("errors.passwordMismatch") };
   }
 
   const existing = await db.user.findUnique({ where: { email }, select: { id: true } });
   if (existing) {
-    return { error: "Zu dieser E-Mail-Adresse existiert bereits ein Konto. Bitte melde dich an." };
+    return { error: t("errors.emailTaken") };
   }
 
   let user;
@@ -152,10 +155,10 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      return { error: "Zu dieser E-Mail-Adresse existiert bereits ein Konto. Bitte melde dich an." };
+      return { error: t("errors.emailTaken") };
     }
     console.error("[register] Fehler:", err);
-    return { error: "Registrierung fehlgeschlagen. Bitte versuche es später erneut." };
+    return { error: t("errors.registerFailed") };
   }
 
   await startSession(user);
@@ -171,14 +174,15 @@ export async function updateProfileAction(_prev: FormState, formData: FormData):
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=%2Faccount%2Fsettings");
 
+  const t = await getT("account");
   const name = str(formData, "name").trim();
   if (name.length > 60) {
-    return { error: "Der Anzeigename darf höchstens 60 Zeichen lang sein." };
+    return { error: t("messages.nameTooLong", { max: 60 }) };
   }
 
   await db.user.update({ where: { id: user.id }, data: { name: name || null } });
   revalidatePath("/account", "layout");
-  return { ok: true, message: "Anzeigename gespeichert." };
+  return { ok: true, message: t("messages.nameSaved") };
 }
 
 export async function changePasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -188,29 +192,30 @@ export async function changePasswordAction(_prev: FormState, formData: FormData)
   const current = str(formData, "current");
   const password = str(formData, "password");
   const confirm = str(formData, "confirm");
+  const t = await getT("account");
 
   if (!current) {
-    return { error: "Bitte gib dein aktuelles Passwort ein." };
+    return { error: t("messages.currentMissing") };
   }
   if (!(await verifyPassword(current, user.passwordHash))) {
-    return { error: "Das aktuelle Passwort ist falsch." };
+    return { error: t("messages.currentWrong") };
   }
   if (password.length < MIN_PASSWORD) {
-    return { error: `Das neue Passwort muss mindestens ${MIN_PASSWORD} Zeichen lang sein.` };
+    return { error: t("messages.newTooShort", { min: MIN_PASSWORD }) };
   }
   if (password.length > MAX_PASSWORD) {
-    return { error: `Das neue Passwort darf höchstens ${MAX_PASSWORD} Zeichen lang sein.` };
+    return { error: t("messages.newTooLong", { max: MAX_PASSWORD }) };
   }
   if (password !== confirm) {
-    return { error: "Die neuen Passwörter stimmen nicht überein." };
+    return { error: t("messages.newMismatch") };
   }
   if (password === current) {
-    return { error: "Das neue Passwort muss sich vom aktuellen unterscheiden." };
+    return { error: t("messages.newSame") };
   }
 
   await db.user.update({
     where: { id: user.id },
     data: { passwordHash: await hashPassword(password) },
   });
-  return { ok: true, message: "Passwort geändert." };
+  return { ok: true, message: t("messages.passwordChanged") };
 }

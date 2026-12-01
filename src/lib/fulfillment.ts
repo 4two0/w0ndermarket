@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { stripe } from "./stripe";
 import { formatEUR } from "./format";
-import { durationLabel } from "./durations";
+import { DEFAULT_LOCALE, isLocale, type Locale } from "./i18n/config";
+import { durationLabelFor, translatorFor } from "./i18n";
 import { decodeCartMetadata, type CartMetaEntry } from "./cart-metadata";
 
 // Lieferung bezahlter Stripe-Checkout-Sessions über Prisma (SQLite).
@@ -18,7 +19,7 @@ export interface FulfilledItem {
   id: string;
   productId: string;
   variantId: string | null;
-  /** Laufzeit-Code (Snapshot), Anzeige über durationLabel(). */
+  /** Laufzeit-Code (Snapshot), Anzeige über durationLabelFor() / useDurationLabel(). */
   duration: string;
   title: string;
   unitCents: number;
@@ -207,7 +208,7 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
             if (claimed.count === 1) continue;
           }
           console.error(
-            `[fulfillment] AUSVERKAUFT: Kein freier Key für "${variant.productId}" · ${durationLabel(variant.duration)} (Bestellung ${order.id}, Session ${session.id}, Item ${item.id}). Bitte manuell nachliefern.`
+            `[fulfillment] AUSVERKAUFT: Kein freier Key für "${variant.productId}" · ${variant.duration} (Bestellung ${order.id}, Session ${session.id}, Item ${item.id}). Bitte manuell nachliefern.`
           );
         }
       }
@@ -240,7 +241,10 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
   console.log(
     `[fulfillment] Bestellung ${result.id} (Session ${session.id}) angelegt: ${result.items.length} Einheit(en), ${result.items.filter((i) => i.key).length} Key(s) ausgeliefert.`
   );
-  await sendDeliveryEmail(result);
+  // Mail in der Sprache, die der Käufer beim Checkout gewählt hatte (sonst Deutsch).
+  const metaLocale = session.metadata?.locale;
+  const locale: Locale = isLocale(metaLocale) ? metaLocale : DEFAULT_LOCALE;
+  await sendDeliveryEmail(result, locale);
   return result;
 }
 
@@ -259,7 +263,7 @@ export async function markOrderRefunded(stripeSessionId: string): Promise<boolea
  * im Kundenkonto sichtbar). Nodemailer wird dynamisch geladen, damit das Projekt
  * ohne das Paket baut.
  */
-async function sendDeliveryEmail(order: FulfilledOrder): Promise<void> {
+async function sendDeliveryEmail(order: FulfilledOrder, locale: Locale): Promise<void> {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
   if (!SMTP_HOST || !order.email) {
     console.log(
@@ -279,20 +283,17 @@ async function sendDeliveryEmail(order: FulfilledOrder): Promise<void> {
       secure: Number(SMTP_PORT) === 465,
       auth: SMTP_USER ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
     });
+    const t = translatorFor(locale, "shop");
     const body = order.items
-      .map(
-        (i) =>
-          `${i.title} · ${durationLabel(i.duration)}: ${i.key ?? "wird nachgeliefert – bitte Support kontaktieren"}`
-      )
+      .map((i) => `${i.title} · ${durationLabelFor(locale, i.duration)}: ${i.key ?? t("mail.keyPending")}`)
       .join("\n");
     await transport.sendMail({
       from: SMTP_FROM || "shop@w0nder.eu",
       to: order.email,
-      subject: "Deine Bestellung bei w0nder.Market",
+      subject: t("mail.subject"),
       text:
-        `Danke für deinen Kauf!\n\n${body}\n\nGesamt: ${formatEUR(order.totalCents)}\n\n` +
-        `Tipp: Wenn du beim Kauf eingeloggt bist, findest du Bestellungen und Keys jederzeit unter /account/orders.\n` +
-        `Bei Fragen: Support kontaktieren.`,
+        `${t("mail.thanks")}\n\n${body}\n\n${t("mail.total", { total: formatEUR(order.totalCents, locale) })}\n\n` +
+        `${t("mail.tip")}\n${t("mail.questions")}`,
     });
     console.log(`[fulfillment] Lieferung per Mail an ${order.email} gesendet.`);
   } catch (err) {

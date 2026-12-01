@@ -2,6 +2,7 @@
 
 import { useFormState } from "react-dom";
 import { registerAction, type FormState } from "@/lib/auth-actions";
+import { useT } from "@/lib/i18n/client";
 import SubmitButton from "./SubmitButton";
 import FormMessage from "./FormMessage";
 
@@ -9,31 +10,32 @@ const initial: FormState = {};
 
 export default function RegisterForm({ next }: { next: string }) {
   const [state, formAction] = useFormState(registerAction, initial);
+  const t = useT("auth");
 
   return (
     <form action={formAction} className="acc-form" noValidate>
       <input type="hidden" name="next" value={next} />
       <FormMessage state={state} />
       <label className="acc-field">
-        <span>E-Mail</span>
+        <span>{t("fields.email")}</span>
         <input type="email" name="email" autoComplete="email" required autoFocus />
       </label>
       <label className="acc-field">
         <span>
-          Name <em>(optional)</em>
+          {t("fields.name")} <em>{t("fields.optional")}</em>
         </span>
         <input type="text" name="name" autoComplete="nickname" maxLength={60} />
       </label>
       <label className="acc-field">
-        <span>Passwort</span>
+        <span>{t("fields.password")}</span>
         <input type="password" name="password" autoComplete="new-password" minLength={8} required />
-        <small>Mindestens 8 Zeichen.</small>
+        <small>{t("fields.minLength", { min: 8 })}</small>
       </label>
       <label className="acc-field">
-        <span>Passwort bestätigen</span>
+        <span>{t("fields.confirm")}</span>
         <input type="password" name="confirm" autoComplete="new-password" minLength={8} required />
       </label>
-      <SubmitButton pendingText="Konto wird erstellt …">Konto erstellen</SubmitButton>
+      <SubmitButton pendingText={t("register.pending")}>{t("register.submit")}</SubmitButton>
     </form>
   );
 }

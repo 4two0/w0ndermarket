@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useT } from "@/lib/i18n/client";
+import LanguageSwitcher from "./LanguageSwitcher";
 
-// Kopfzeile des Shops: Logo links, rechts Warenkorb + Konto-Links.
+// Kopfzeile des Shops: Logo links, rechts Warenkorb + Konto-Links + Sprachauswahl.
 // Wird im Shop (mit Warenkorb-Zähler) und auf der Erfolgsseite (ohne Warenkorb-Logik) genutzt.
 
 export interface HeaderUser {
@@ -18,10 +20,11 @@ interface SiteHeaderProps {
 }
 
 export default function SiteHeader({ user, cartCount = 0, onCartClick }: SiteHeaderProps) {
+  const t = useT();
   const cartInner = (
     <>
       <span aria-hidden="true">🛒</span>
-      <span className="cart-label">Warenkorb</span>
+      <span className="cart-label">{t("shop.header.cart")}</span>
       {cartCount > 0 && <span className="cart-count">{cartCount}</span>}
     </>
   );
@@ -29,18 +32,18 @@ export default function SiteHeader({ user, cartCount = 0, onCartClick }: SiteHea
   return (
     <header className="top">
       <div className="wrap inner">
-        <Link className="brand" href="/" aria-label="w0nder.Market – Startseite">
+        <Link className="brand" href="/" aria-label={t("common.brand.home")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="w0nder.Market" />
+          <img src="/logo.png" alt={t("common.brand.logoAlt")} />
         </Link>
         <div className="spacer" />
-        <nav className="site-nav" aria-label="Hauptnavigation">
+        <nav className="site-nav" aria-label={t("shop.header.nav")}>
           {onCartClick ? (
-            <button className="iconbtn cart-btn" onClick={onCartClick} aria-label="Warenkorb öffnen">
+            <button className="iconbtn cart-btn" onClick={onCartClick} aria-label={t("shop.header.openCart")}>
               {cartInner}
             </button>
           ) : (
-            <Link className="iconbtn cart-btn" href="/#katalog" aria-label="Zum Shop">
+            <Link className="iconbtn cart-btn" href="/#katalog" aria-label={t("shop.header.toShop")}>
               {cartInner}
             </Link>
           )}
@@ -48,24 +51,25 @@ export default function SiteHeader({ user, cartCount = 0, onCartClick }: SiteHea
             <>
               {user.role === "ADMIN" && (
                 <Link className="navlink admin" href="/admin">
-                  Admin
+                  {t("common.admin")}
                 </Link>
               )}
               <Link className="navlink primary" href="/account">
-                Mein Konto
+                {t("shop.header.account")}
               </Link>
             </>
           ) : (
             <>
               <Link className="navlink" href="/login">
-                Login
+                {t("shop.header.login")}
               </Link>
               <Link className="navlink primary" href="/register">
-                Registrieren
+                {t("shop.header.register")}
               </Link>
             </>
           )}
         </nav>
+        <LanguageSwitcher />
       </div>
     </header>
   );

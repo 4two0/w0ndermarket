@@ -4,7 +4,8 @@ import { stripe } from "@/lib/stripe";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { getAvailableKeyCountsByVariant } from "@/lib/products";
-import { durationLabel } from "@/lib/durations";
+import { durationLabelFor } from "@/lib/i18n";
+import { getLocale, getT } from "@/lib/i18n/server";
 import { encodeCartMetadata, MAX_UNITS_PER_LINE } from "@/lib/cart-metadata";
 
 export const runtime = "nodejs";
@@ -13,12 +14,15 @@ export const dynamic = "force-dynamic";
 // Erstellt eine Stripe-Checkout-Session. Preise kommen IMMER aus der Datenbank
 // (Preis der gewählten Laufzeit-Variante), niemals aus Daten des Clients.
 // Produkte werden mit ihrem echten Namen und der Laufzeit übergeben.
+// Fehlermeldungen und Laufzeit-Bezeichnungen der Stripe-Positionen kommen in der Sprache
+// des Käufers; die Sprache wird zusätzlich in den Session-Metadaten (locale) gespeichert,
+// damit die Liefer-E-Mail sie verwenden kann.
 export async function POST(req: NextRequest) {
+  const [locale, t] = await Promise.all([getLocale(), getT("shop")]);
+  const durationLabel = (code: string) => durationLabelFor(locale, code);
+
   if (!stripe) {
-    return NextResponse.json(
-      { error: "Stripe ist nicht konfiguriert (STRIPE_SECRET_KEY fehlt)." },
-      { status: 503 }
-    );
+    return NextResponse.json({ error: t("checkout.notConfigured") }, { status: 503 });
   }
 
   let rawItems: unknown[];
@@ -26,7 +30,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     rawItems = Array.isArray(body?.items) ? body.items : [];
   } catch {
-    return NextResponse.json({ error: "Ungültige Anfrage." }, { status: 400 });
+    return NextResponse.json({ error: t("checkout.invalidRequest") }, { status: 400 });
   }
 
   // Gleiche Varianten zusammenfassen, Mengen validieren. Jede Zeile = (productId, variantId).
@@ -40,15 +44,12 @@ export async function POST(req: NextRequest) {
     if (!productId || !variantId || qty < 1) continue;
     const prev = wanted.get(variantId);
     if (prev && prev.productId !== productId) {
-      return NextResponse.json({ error: "Ungültiger Warenkorb." }, { status: 400 });
+      return NextResponse.json({ error: t("checkout.invalidCart") }, { status: 400 });
     }
     wanted.set(variantId, { productId, qty: (prev?.qty ?? 0) + qty });
   }
   if (wanted.size === 0) {
-    return NextResponse.json(
-      { error: "Warenkorb ist leer oder veraltet. Bitte lege die Artikel erneut in den Warenkorb." },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: t("checkout.emptyCart") }, { status: 400 });
   }
 
   const variantIds = Array.from(wanted.keys());
@@ -66,31 +67,24 @@ export async function POST(req: NextRequest) {
     if (!variant || variant.productId !== productId || !variant.active || !variant.product.active) {
       const title = variant ? `${variant.product.title} · ${durationLabel(variant.duration)}` : null;
       return NextResponse.json(
-        {
-          error: `Ein Artikel in deinem Warenkorb ist nicht mehr erhältlich${title ? ` („${title}“)` : ""}. Bitte entferne ihn und versuche es erneut.`,
-        },
+        { error: title ? t("checkout.unavailableNamed", { name: title }) : t("checkout.unavailable") },
         { status: 400 }
       );
     }
     const name = `${variant.product.title} · ${durationLabel(variant.duration)}`;
     if (qty > MAX_UNITS_PER_LINE) {
       return NextResponse.json(
-        { error: `„${name}“: maximal ${MAX_UNITS_PER_LINE} Stück pro Bestellung.` },
+        { error: t("checkout.maxPerOrder", { name, max: MAX_UNITS_PER_LINE }) },
         { status: 400 }
       );
     }
     const available = stock[variantId] ?? 0;
     if (available === 0) {
-      return NextResponse.json(
-        { error: `„${name}“ ist leider ausverkauft. Bitte entferne den Artikel aus dem Warenkorb.` },
-        { status: 409 }
-      );
+      return NextResponse.json({ error: t("checkout.soldOut", { name }) }, { status: 409 });
     }
     if (qty > available) {
       return NextResponse.json(
-        {
-          error: `„${name}“: nur noch ${available} Stück verfügbar, du hast ${qty} im Warenkorb. Bitte reduziere die Menge.`,
-        },
+        { error: t("checkout.notEnough", { name, count: available, qty }) },
         { status: 409 }
       );
     }
@@ -115,6 +109,7 @@ export async function POST(req: NextRequest) {
 
   const metadata: Record<string, string> = encodeCartMetadata(cart);
   if (user) metadata.userId = user.id;
+  metadata.locale = locale;
 
   try {
     const session = await stripe.checkout.sessions.create({
@@ -125,6 +120,7 @@ export async function POST(req: NextRequest) {
       metadata,
       ...(user ? { customer_email: user.email } : {}),
       customer_creation: "always",
+      locale,
       success_url: `${base}/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/?canceled=1`,
     });
@@ -133,9 +129,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ url: session.url });
   } catch (err: unknown) {
     console.error("[checkout] Fehler:", err instanceof Error ? err.message : err);
-    return NextResponse.json(
-      { error: "Checkout konnte nicht erstellt werden. Bitte versuche es später erneut." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: t("checkout.failed") }, { status: 500 });
   }
 }

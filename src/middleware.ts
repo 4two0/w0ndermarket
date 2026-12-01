@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { LOCALE_COOKIE, resolveLocale } from "@/lib/i18n/config";
+import { translatorFor } from "@/lib/i18n";
 
 // Erste Schutzschicht: leitet nicht eingeloggte Besucher von /account und /admin weg.
 // Die eigentliche Prüfung (Rolle, Sperre) passiert zusätzlich serverseitig per
@@ -11,7 +13,8 @@ export async function middleware(req: NextRequest) {
 
   if (pathname.startsWith("/api/admin")) {
     if (!session || session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Nicht berechtigt." }, { status: 403 });
+      const locale = resolveLocale(req.cookies.get(LOCALE_COOKIE)?.value, req.headers.get("accept-language"));
+      return NextResponse.json({ error: translatorFor(locale, "common")("errors.forbidden") }, { status: 403 });
     }
     return NextResponse.next();
   }

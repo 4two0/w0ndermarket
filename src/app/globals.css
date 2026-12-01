@@ -174,3 +174,18 @@ footer .inner { padding-block: 24px; display: flex; flex-wrap: wrap; gap: 8px 20
 .dur-opt .dur-price { font-family: var(--font-head); font-weight: 700; font-variant-numeric: tabular-nums; }
 .dur-opt .dur-stock { font-size: .7rem; }
 .cart-line .info .dur-tag, .keybox .krow .kdur { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--accent-2); font-size: .72rem; font-weight: 700; }
+
+/* Sprachauswahl (DE / EN / FR) – Shop-Kopfzeile, Kundenkonto und Admin-Panel */
+.lang-switch { margin: 0; flex: none; }
+.lang-group { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.lang-opt { min-width: 30px; padding: 5px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: .74rem; font-weight: 700; letter-spacing: .04em; line-height: 1.2; }
+.lang-opt:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+.lang-opt[aria-pressed="true"] { color: #fff; background: linear-gradient(180deg, var(--accent), #2563eb); box-shadow: 0 0 12px -6px var(--accent); }
+.lang-opt:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.lang-opt:disabled { cursor: progress; }
+/* Shop-Kopfzeile: bricht bei sehr schmalen Bildschirmen in eine eigene Zeile um, statt seitlich zu scrollen. */
+.top .inner { flex-wrap: wrap; row-gap: 8px; }
+.top .lang-switch { margin-left: auto; }
+@media (max-width: 480px) {
+  .lang-opt { min-width: 26px; padding: 4px 5px; font-size: .7rem; }
+}

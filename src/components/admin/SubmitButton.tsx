@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
+import { useT } from "@/lib/i18n/client";
 
 type Props = {
   children: React.ReactNode;
@@ -9,11 +10,12 @@ type Props = {
   disabled?: boolean;
 };
 
-export default function SubmitButton({ children, pendingText = "Speichern …", className = "a-btn", disabled }: Props) {
+export default function SubmitButton({ children, pendingText, className = "a-btn", disabled }: Props) {
   const { pending } = useFormStatus();
+  const t = useT("admin");
   return (
     <button type="submit" className={className} disabled={pending || disabled} aria-busy={pending}>
-      {pending ? pendingText : children}
+      {pending ? pendingText ?? t("submit.pending") : children}
     </button>
   );
 }

@@ -1,10 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useT } from "@/lib/i18n/client";
 
 export default function CopyKey({ value }: { value: string }) {
   const codeRef = useRef<HTMLElement>(null);
   const [status, setStatus] = useState<"idle" | "copied" | "selected">("idle");
+  const t = useT("account");
 
   function selectText() {
     const el = codeRef.current;
@@ -18,7 +20,7 @@ export default function CopyKey({ value }: { value: string }) {
 
   async function copy() {
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard nicht verfügbar");
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
       await navigator.clipboard.writeText(value);
       setStatus("copied");
     } catch {
@@ -32,7 +34,7 @@ export default function CopyKey({ value }: { value: string }) {
     <div className="acc-key">
       <code ref={codeRef}>{value}</code>
       <button type="button" className="iconbtn acc-copy" onClick={copy}>
-        {status === "copied" ? "Kopiert ✓" : status === "selected" ? "Markiert – Strg+C" : "Kopieren"}
+        {status === "copied" ? t("copy.copied") : status === "selected" ? t("copy.selected") : t("copy.copy")}
       </button>
     </div>
   );
