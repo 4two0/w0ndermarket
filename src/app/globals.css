@@ -134,3 +134,29 @@ footer .inner { padding-block: 24px; display: flex; flex-wrap: wrap; gap: 8px 20
 .keybox .krow code { display: block; margin-top: 4px; font-size: 1.05rem; color: var(--fg); word-break: break-all; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Storefront: Header-Nav */
+.top .brand { flex: none; display: inline-flex; align-items: center; }
+.site-nav { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.navlink { display: inline-flex; align-items: center; padding: 9px 13px; border-radius: 10px; border: 1px solid transparent; color: var(--fg); font-weight: 600; font-size: .9rem; white-space: nowrap; }
+.navlink:hover { background: var(--surface); border-color: var(--line); }
+.navlink.primary { background: linear-gradient(180deg, var(--accent), #2563eb); color: #fff; border-color: var(--accent); box-shadow: 0 6px 18px -10px var(--accent); }
+.navlink.primary:hover { filter: brightness(1.08); }
+.navlink.admin { color: var(--accent-2); border-color: var(--line); background: var(--surface); }
+.avail.out { color: var(--muted); }
+.add:disabled, .add:disabled:hover { opacity: .5; cursor: not-allowed; background: var(--surface-2); color: var(--muted); border-color: var(--line); }
+.qty-ctl { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+.qty-ctl button { width: 26px; height: 26px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); color: var(--fg); font-weight: 700; line-height: 1; }
+.qty-ctl button:disabled { opacity: .4; cursor: not-allowed; }
+.qty-ctl b { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.notice { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; color: var(--muted); font-size: .88rem; margin-bottom: 14px; }
+@media (max-width: 640px) {
+  .cart-btn .cart-label { display: none; }
+}
+@media (max-width: 480px) {
+  .top .inner { gap: 8px; }
+  .brand img { height: 30px; }
+  .site-nav { gap: 6px; }
+  .navlink { padding: 8px 10px; font-size: .84rem; }
+  .iconbtn.cart-btn { padding: 8px 10px; }
+}

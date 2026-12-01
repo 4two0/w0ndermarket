@@ -7,3 +7,6 @@ out
 data/orders.json
 data/app.db
 data/app.db-journal
+prisma/data/
+*.db
+*.db-journal

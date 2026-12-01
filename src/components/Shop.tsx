@@ -1,10 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { PRODUCTS, formatEUR, type Product } from "@/lib/products";
+import type { Product } from "@/lib/products";
+import { formatEUR } from "@/lib/format";
+import SiteHeader, { type HeaderUser } from "./SiteHeader";
 
 type Cart = Record<string, number>; // productId -> qty
 const STORAGE_KEY = "wm-cart";
+const MAX_PER_PRODUCT = 10;
+
+interface ShopProps {
+  products: Product[];
+  /** Freie Keys pro Produkt-ID. */
+  stock: Record<string, number>;
+  user: HeaderUser | null;
+  customerCount: number;
+}
 
 function initials(t: string): string {
   return t
@@ -16,47 +27,100 @@ function initials(t: string): string {
     .toUpperCase();
 }
 
-export default function Shop() {
+export default function Shop({ products, stock, user, customerCount }: ShopProps) {
   const [cart, setCart] = useState<Cart>({});
+  const [cartLoaded, setCartLoaded] = useState(false);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [canceled, setCanceled] = useState(false);
   const [activeCat, setActiveCat] = useState<string>("Alle");
   const [detail, setDetail] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Cart aus localStorage laden/speichern (nur Komfort pro Browser).
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+
+  function maxFor(id: string): number {
+    return Math.min(MAX_PER_PRODUCT, stock[id] ?? 0);
+  }
+
+  // Warenkorb aus localStorage laden und bereinigen: unbekannte/inaktive Produkte
+  // entfernen, Mengen auf den verfügbaren Bestand begrenzen.
   useEffect(() => {
+    let changed = false;
+    const clean: Cart = {};
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setCart(JSON.parse(raw));
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+          const qty = Math.floor(Number(value) || 0);
+          const max = byId.has(id) ? Math.min(MAX_PER_PRODUCT, stock[id] ?? 0) : 0;
+          const next = Math.min(qty, max);
+          if (next !== qty) changed = true;
+          if (next > 0) clean[id] = next;
+        }
+      }
+    } catch {
+      // Defekter Eintrag -> leerer Warenkorb.
+    }
+    setCart(clean);
+    if (changed) {
+      setCartNotice(
+        "Dein Warenkorb wurde angepasst, weil einige Artikel nicht mehr (in dieser Menge) verfügbar sind."
+      );
+    }
+    setCartLoaded(true);
+    try {
+      setCanceled(new URLSearchParams(window.location.search).get("canceled") === "1");
     } catch {}
-  }, []);
+  }, [byId, stock]);
+
   useEffect(() => {
+    if (!cartLoaded) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cart));
     } catch {}
-  }, [cart]);
+  }, [cart, cartLoaded]);
 
   const cats = useMemo(
-    () => ["Alle", ...Array.from(new Set(PRODUCTS.map((p) => p.cat)))],
-    []
+    () => ["Alle", ...Array.from(new Set(products.map((p) => p.cat)))],
+    [products]
   );
   const list = useMemo(
-    () => PRODUCTS.filter((p) => activeCat === "Alle" || p.cat === activeCat),
-    [activeCat]
+    () => products.filter((p) => activeCat === "Alle" || p.cat === activeCat),
+    [products, activeCat]
   );
   const items = useMemo(
     () =>
       Object.entries(cart)
-        .map(([id, qty]) => ({ p: PRODUCTS.find((x) => x.id === id)!, qty }))
-        .filter((x) => x.p),
-    [cart]
+        .map(([id, qty]) => ({ p: byId.get(id), qty }))
+        .filter((x): x is { p: Product; qty: number } => !!x.p),
+    [cart, byId]
   );
   const totalCents = items.reduce((s, { p, qty }) => s + p.priceCents * qty, 0);
-  const totalQty = Object.values(cart).reduce((a, b) => a + b, 0);
+  const totalQty = items.reduce((s, { qty }) => s + qty, 0);
 
+  function canAdd(id: string): boolean {
+    return (cart[id] || 0) < maxFor(id);
+  }
   function add(id: string) {
-    setCart((c) => ({ ...c, [id]: (c[id] || 0) + 1 }));
+    setCart((c) => {
+      const current = c[id] || 0;
+      if (current >= maxFor(id)) return c;
+      return { ...c, [id]: current + 1 };
+    });
+    setError(null);
+  }
+  function decrement(id: string) {
+    setCart((c) => {
+      const current = c[id] || 0;
+      const next = { ...c };
+      if (current <= 1) delete next[id];
+      else next[id] = current - 1;
+      return next;
+    });
+    setError(null);
   }
   function remove(id: string) {
     setCart((c) => {
@@ -64,6 +128,7 @@ export default function Shop() {
       delete next[id];
       return next;
     });
+    setError(null);
   }
 
   async function checkout() {
@@ -74,39 +139,30 @@ export default function Shop() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: Object.entries(cart).map(([id, qty]) => ({ id, qty })),
+          items: items.map(({ p, qty }) => ({ id: p.id, qty })),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) {
         throw new Error(data.error || "Checkout fehlgeschlagen.");
       }
       window.location.href = data.url; // Weiterleitung zu Stripe
-    } catch (e: any) {
-      setError(e.message || "Checkout fehlgeschlagen.");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Checkout fehlgeschlagen.");
       setLoading(false);
     }
   }
 
+  function availability(id: string): { label: string; cls: string } {
+    const n = stock[id] ?? 0;
+    if (n === 0) return { label: "Ausverkauft", cls: "out" };
+    if (n <= 3) return { label: `nur ${n} übrig`, cls: "low" };
+    return { label: "verfügbar", cls: "" };
+  }
+
   return (
     <>
-      <header className="top">
-        <div className="wrap inner">
-          <a className="brand" href="/">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="w0nder.Market" />
-          </a>
-          <div className="spacer" />
-          <button
-            className="iconbtn cart-btn"
-            onClick={() => setCartOpen(true)}
-            aria-label="Warenkorb öffnen"
-          >
-            🛒 Warenkorb
-            {totalQty > 0 && <span className="cart-count">{totalQty}</span>}
-          </button>
-        </div>
-      </header>
+      <SiteHeader user={user} cartCount={totalQty} onCartClick={() => setCartOpen(true)} />
 
       <section className="hero">
         <div className="wrap inner">
@@ -121,12 +177,8 @@ export default function Shop() {
           </a>
           <div className="stats">
             <div className="stat">
-              <b className="chrome">{PRODUCTS.length}</b>
-              <span>Angebote im Katalog</span>
-            </div>
-            <div className="stat">
-              <b className="chrome">&lt; 5 Min</b>
-              <span>Ø Lieferzeit</span>
+              <b className="chrome">{customerCount.toLocaleString("de-DE")}</b>
+              <span>Customer</span>
             </div>
             <div className="stat">
               <b className="chrome">24/7</b>
@@ -138,6 +190,11 @@ export default function Shop() {
 
       <main id="katalog">
         <div className="wrap inner">
+          {canceled && (
+            <div className="notice">
+              Zahlung abgebrochen – dein Warenkorb ist noch da. Du kannst jederzeit erneut zur Kasse gehen.
+            </div>
+          )}
           <div className="section-head">
             <h2 className="chrome">Katalog</h2>
             <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>
@@ -158,51 +215,54 @@ export default function Shop() {
             ))}
           </div>
 
-          <div className="grid">
-            {list.map((p) => {
-              const low = p.badge === "Selten" || p.badge === "Premium";
-              return (
-                <article
-                  key={p.id}
-                  className="card"
-                  onClick={() => setDetail(p)}
-                >
-                  <div
-                    className="thumb"
-                    style={{
-                      background: `linear-gradient(135deg, ${p.color}, ${p.color}aa)`,
-                    }}
-                  >
-                    {p.badge && <span className="tag">{p.badge}</span>}
-                    <span className="glyph">{initials(p.title)}</span>
-                  </div>
-                  <div className="card-body">
-                    <h3>{p.title}</h3>
-                    <div className="sub">
-                      {p.cat} · {p.sub}
-                    </div>
-                    <div className="card-foot">
-                      <span className="price chrome">
-                        {formatEUR(p.priceCents)}
-                      </span>
-                      <span className={`avail ${low ? "low" : ""}`}>
-                        {low ? "begrenzt" : "verfügbar"}
-                      </span>
-                    </div>
-                    <button
-                      className="add"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        add(p.id);
+          {list.length === 0 ? (
+            <div className="empty">Aktuell sind keine Angebote verfügbar.</div>
+          ) : (
+            <div className="grid">
+              {list.map((p) => {
+                const av = availability(p.id);
+                const soldOut = (stock[p.id] ?? 0) === 0;
+                const addable = canAdd(p.id);
+                return (
+                  <article key={p.id} className="card" onClick={() => setDetail(p)}>
+                    <div
+                      className="thumb"
+                      style={{
+                        background: `linear-gradient(135deg, ${p.color}, ${p.color}aa)`,
                       }}
                     >
-                      In den Warenkorb
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                      {p.badge && <span className="tag">{p.badge}</span>}
+                      <span className="glyph">{initials(p.title)}</span>
+                    </div>
+                    <div className="card-body">
+                      <h3>{p.title}</h3>
+                      <div className="sub">
+                        {p.cat} · {p.sub}
+                      </div>
+                      <div className="card-foot">
+                        <span className="price chrome">{formatEUR(p.priceCents)}</span>
+                        <span className={`avail ${av.cls}`}>{av.label}</span>
+                      </div>
+                      <button
+                        className="add"
+                        disabled={!addable}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          add(p.id);
+                        }}
+                      >
+                        {soldOut
+                          ? "Ausverkauft"
+                          : addable
+                            ? "In den Warenkorb"
+                            : "Maximale Menge im Warenkorb"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       </main>
 
@@ -220,7 +280,7 @@ export default function Shop() {
           <aside className="panel detail" aria-label="Produktdetails">
             <div className="panel-head">
               <h2 className="chrome">Details</h2>
-              <button className="x" onClick={() => setDetail(null)}>
+              <button className="x" onClick={() => setDetail(null)} aria-label="Schließen">
                 ✕
               </button>
             </div>
@@ -238,23 +298,35 @@ export default function Shop() {
                 {detail.cat} · {detail.sub}
               </div>
               <div className="dprice chrome">{formatEUR(detail.priceCents)}</div>
-              <strong>Enthalten:</strong>
-              <ul>
-                {detail.features.map((f) => (
-                  <li key={f}>{f}</li>
-                ))}
-              </ul>
+              <p className={`avail ${availability(detail.id).cls}`} style={{ margin: "0 0 14px" }}>
+                {availability(detail.id).label}
+              </p>
+              {detail.features.length > 0 && (
+                <>
+                  <strong>Enthalten:</strong>
+                  <ul>
+                    {detail.features.map((f) => (
+                      <li key={f}>{f}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
             <div className="panel-foot">
               <button
                 className="btn-primary"
+                disabled={!canAdd(detail.id)}
                 onClick={() => {
                   add(detail.id);
                   setDetail(null);
                   setCartOpen(true);
                 }}
               >
-                In den Warenkorb
+                {(stock[detail.id] ?? 0) === 0
+                  ? "Ausverkauft"
+                  : canAdd(detail.id)
+                    ? "In den Warenkorb"
+                    : "Maximale Menge im Warenkorb"}
               </button>
             </div>
           </aside>
@@ -268,11 +340,16 @@ export default function Shop() {
           <aside className="panel" aria-label="Warenkorb">
             <div className="panel-head">
               <h2 className="chrome">Warenkorb</h2>
-              <button className="x" onClick={() => setCartOpen(false)}>
+              <button className="x" onClick={() => setCartOpen(false)} aria-label="Schließen">
                 ✕
               </button>
             </div>
             <div className="panel-body">
+              {cartNotice && (
+                <div className="notice">
+                  {cartNotice}
+                </div>
+              )}
               {items.length === 0 ? (
                 <div className="empty">
                   Dein Warenkorb ist leer.
@@ -292,9 +369,20 @@ export default function Shop() {
                     </div>
                     <div className="info">
                       <h4>{p.title}</h4>
-                      <span>
-                        {formatEUR(p.priceCents)} × {qty}
-                      </span>
+                      <span>{formatEUR(p.priceCents)} pro Stück</span>
+                      <div className="qty-ctl">
+                        <button onClick={() => decrement(p.id)} aria-label="Menge verringern">
+                          −
+                        </button>
+                        <b>{qty}</b>
+                        <button
+                          onClick={() => add(p.id)}
+                          disabled={!canAdd(p.id)}
+                          aria-label="Menge erhöhen"
+                        >
+                          +
+                        </button>
+                      </div>
                       <br />
                       <button className="rm" onClick={() => remove(p.id)}>
                         entfernen
