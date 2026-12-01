@@ -190,6 +190,29 @@ Der Seed ist idempotent – ein zweiter Lauf legt nichts doppelt an.
 | `STRIPE_WEBHOOK_SECRET` | Webhook-Secret (`whsec_…`) für `/api/webhook` |
 | `NEXT_PUBLIC_BASE_URL` | z. B. `https://w0nder.eu` (für Redirects nach der Zahlung) |
 | `SMTP_*` | optional, für Mail-Versand der Lieferung (zusätzlich `npm i nodemailer`) |
+| `MIRAGE_RESELLER_KEY` | **Server-Secret** für die Mirage-Reseller-API (automatische Key-Ausstellung). Niemals committen/loggen. Leer = Mirage-Lieferung aus |
+| `MIRAGE_API_BASE` | optional, Base-URL der Mirage-API (Standard `https://mirageprivate.club/auth/api/v1`) |
+
+## Mirage-Lizenzen (automatische Key-Ausstellung)
+
+Produkte können statt aus dem lokalen Key-Pool über die **Mirage-Reseller-API** geliefert werden.
+Dann wird nach bezahltem Kauf pro Einheit automatisch ein Lizenz-Key ausgestellt, gespeichert,
+auf der Erfolgsseite angezeigt und per Branded-Mail verschickt – identisch zum Pool-Fulfillment.
+
+Einrichten:
+
+1. **Reseller-Key als Server-Secret setzen** (NICHT im Repo): `MIRAGE_RESELLER_KEY=rsk_…` in der
+   Server-Umgebung (z. B. pm2-Env oder `.env` auf dem Server). Der Key wird ausschließlich aus
+   dieser Variable gelesen und nie geloggt.
+2. Im Admin beim Produkt unter **„Mirage-Lizenzen"** den `product_ref` eintragen (aus dem
+   Mirage-Katalog `/products`) und pro angebotener Laufzeit das passende **Tier** wählen
+   (`day`, `days3`, `week`, `month`, `lifetime`). Laufzeiten ohne Tier liefern weiter aus dem Pool.
+3. Mirage-gebundene Varianten brauchen keinen Key-Pool und gelten im Shop immer als „auf Lager".
+
+Die Ausstellung nutzt pro Bestellposition einen stabilen **Idempotency-Key** (`w0nder:<itemId>`):
+Wiederholungen (Webhook + Erfolgsseite) liefern denselben Key, ohne doppelt abzurechnen. War die
+API beim Kauf kurz nicht erreichbar, bleibt die Position „ohne Key" und kann im Admin unter der
+Bestellung über **„Mirage-Keys nachstellen"** erneut ausgestellt werden.
 
 ## Seed (`npm run db:seed`)
 

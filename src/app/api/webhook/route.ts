@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
-import {
-  fulfillCheckoutSession,
-  markOrderRefunded,
-  findOrderByStripeSession,
-} from "@/lib/fulfillment";
+import { fulfillCheckoutSession, markOrderRefunded } from "@/lib/fulfillment";
 import { db } from "@/lib/db";
 import { topUpBalance, refundBalance } from "@/lib/balance";
 import { applyPaidSideEffects, toInt, WALLET_TOPUP_PREFIX } from "@/lib/post-purchase";
@@ -65,9 +61,9 @@ export async function POST(req: NextRequest) {
       }
 
       try {
-        // Idempotente Lieferung (Webhook + Erfolgsseite können beide aufrufen).
-        const existing = await findOrderByStripeSession(session.id);
-        const order = existing ?? (await fulfillCheckoutSession(session));
+        // Idempotente Lieferung (Webhook + Erfolgsseite können beide aufrufen; offene
+        // Mirage-Keys werden dabei nachgezogen).
+        const order = await fulfillCheckoutSession(session);
         await applyPaidSideEffects(order, session.metadata);
         console.log(`[webhook] Session ${session.id} ausgeliefert (Bestellung ${order.id}, ${order.email}).`);
       } catch (err) {

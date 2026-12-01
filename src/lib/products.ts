@@ -12,6 +12,15 @@ export { formatEUR } from "./format";
 
 export type Category = string;
 
+// [MIRAGE] Für Mirage-gebundene Varianten gibt es keinen lokalen Key-Pool: Keys werden nach der
+// Zahlung dynamisch ausgestellt. Im Shop/Checkout gelten sie als "auf Lager" (Sentinel-Bestand).
+export const MIRAGE_STOCK = 9999;
+
+/** true, wenn für diese Variante Keys dynamisch über Mirage ausgestellt werden. */
+function isMirageBound(mirageProductRef: string | null, mirageTier: string | null): boolean {
+  return !!mirageProductRef && !!mirageTier;
+}
+
 /** Serialisierbare Laufzeit-Variante für Client Components (Shop). */
 export interface ProductVariantView {
   id: string;
@@ -95,7 +104,7 @@ export async function getActiveProducts(): Promise<Product[]> {
       id: v.id,
       duration: v.duration,
       priceCents: v.priceCents,
-      stock: stock[v.id] ?? 0,
+      stock: isMirageBound(p.mirageProductRef, v.mirageTier) ? MIRAGE_STOCK : stock[v.id] ?? 0,
     }));
     products.push({
       id: p.id,
@@ -139,7 +148,7 @@ export async function getProductById(id: string): Promise<ProductDetail | null> 
     id: v.id,
     duration: v.duration,
     priceCents: v.priceCents,
-    stock: stock[v.id] ?? 0,
+    stock: isMirageBound(p.mirageProductRef, v.mirageTier) ? MIRAGE_STOCK : stock[v.id] ?? 0,
   }));
 
   const reviews: ReviewView[] = p.reviews.map((r) => ({

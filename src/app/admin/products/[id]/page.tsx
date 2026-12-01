@@ -68,6 +68,7 @@ export default async function EditProduct({ params, searchParams }: Props) {
             sortOrder: product.sortOrder,
             description: product.description ?? "",
             deliveryNote: product.deliveryNote ?? "",
+            mirageProductRef: product.mirageProductRef ?? "",
             imageUrl: product.imageUrl,
             deliveryFile: product.deliveryFile,
             media: product.media.map((m) => ({ id: m.id, kind: m.kind, url: m.url })),

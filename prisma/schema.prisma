@@ -64,6 +64,10 @@ model Product {
   deliveryFile String?
   active       Boolean               @default(true)
   sortOrder    Int                   @default(0)
+  // [MIRAGE] Reseller-Anbindung: ist dieser Wert gesetzt, werden Keys dieses Produkts
+  // nach bezahltem Kauf automatisch über die Mirage-Reseller-API ausgestellt
+  // (kein manueller Key-Pool nötig). Das passende Tier steht je Laufzeit an der Variante.
+  mirageProductRef String?
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
   // Preise stehen ausschließlich an den Varianten (Laufzeiten), siehe ProductVariant.
@@ -112,6 +116,10 @@ model ProductVariant {
   duration   String // "3D" | "1W" | "1M" | "LIFETIME"
   priceCents Int
   active     Boolean      @default(true)
+  // [MIRAGE] Mirage-Tier für diese Laufzeit ("day" | "days3" | "week" | "month" | "lifetime").
+  // Nur wirksam, wenn das Produkt einen mirageProductRef hat: dann wird der Key dieser
+  // Laufzeit dynamisch über die Mirage-API ausgestellt statt aus dem lokalen Key-Pool.
+  mirageTier String?
   keys       LicenseKey[]
   orderItems OrderItem[]
 

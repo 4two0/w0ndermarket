@@ -6,6 +6,8 @@ import { requireAdmin, requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { DURATIONS, type DurationCode } from "@/lib/durations";
+import { isMirageTier } from "@/lib/mirage";
+import { ensureMirageKeysIssued } from "@/lib/fulfillment";
 import { getDurationLabel, getT } from "@/lib/i18n/server";
 import type { Translator } from "@/lib/i18n/translate";
 import type { Messages } from "@/lib/i18n/messages";
@@ -74,9 +76,14 @@ type ProductInput = {
   features: string;
   description: string | null;
   deliveryNote: string | null;
+  // [MIRAGE] Reseller product_ref (leer = Produkt nutzt den lokalen Key-Pool).
+  mirageProductRef: string | null;
   active: boolean;
   sortOrder: number;
 };
+
+// [MIRAGE] Erlaubtes Format eines Mirage product_ref, z. B. "APP-BE6FD3852D8CB8F2-F7AC5AFB".
+const MIRAGE_REF_RE = /^[A-Za-z0-9._-]{1,100}$/;
 
 function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error?: string } {
   const category = str(fd, "category");
@@ -87,6 +94,7 @@ function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error
   const featuresRaw = typeof fd.get("features") === "string" ? (fd.get("features") as string) : "";
   const description = str(fd, "description");
   const deliveryNote = str(fd, "deliveryNote");
+  const mirageProductRef = str(fd, "mirageProductRef");
   const sortRaw = str(fd, "sortOrder") || "0";
 
   if (!category) return { error: t("actions.categoryMissing") };
@@ -99,6 +107,7 @@ function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error
   if (badge.length > 30) return { error: t("actions.badgeTooLong", { max: 30 }) };
   if (description.length > 5000) return { error: t("actions.subtitleTooLong", { max: 5000 }) };
   if (deliveryNote.length > 5000) return { error: t("actions.subtitleTooLong", { max: 5000 }) };
+  if (mirageProductRef && !MIRAGE_REF_RE.test(mirageProductRef)) return { error: t("actions.invalidMirageRef") };
 
   if (!/^-?\d{1,6}$/.test(sortRaw)) return { error: t("actions.sortNotInteger") };
   const sortOrder = parseInt(sortRaw, 10);
@@ -119,6 +128,7 @@ function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error
       features: JSON.stringify(features),
       description: description || null,
       deliveryNote: deliveryNote || null,
+      mirageProductRef: mirageProductRef || null,
       active: fd.get("active") === "on",
       sortOrder,
     },
@@ -132,6 +142,8 @@ type VariantInput = {
   offered: boolean;
   priceCents: number;
   active: boolean;
+  // [MIRAGE] Mirage-Tier dieser Laufzeit (null = kein Mirage / aus dem Pool liefern).
+  mirageTier: string | null;
 };
 
 /**
@@ -148,7 +160,7 @@ function readVariantInput(
     const offered = fd.get(`variant_${duration}_offered`) === "on";
     const active = fd.get(`variant_${duration}_active`) === "on";
     if (!offered) {
-      out.push({ duration, offered, priceCents: 0, active: false });
+      out.push({ duration, offered, priceCents: 0, active: false, mirageTier: null });
       continue;
     }
     const label = durationLabel(duration);
@@ -157,7 +169,10 @@ function readVariantInput(
     if (priceCents < 50) {
       return { error: t("actions.priceTooLow", { duration: label }) };
     }
-    out.push({ duration, offered, priceCents, active });
+    // [MIRAGE] Tier dieser Laufzeit (optional). Leer = Pool, sonst muss es ein gültiger Tier sein.
+    const tierRaw = str(fd, `variant_${duration}_mirageTier`);
+    if (tierRaw && !isMirageTier(tierRaw)) return { error: t("actions.invalidMirageTier", { duration: label }) };
+    out.push({ duration, offered, priceCents, active, mirageTier: tierRaw || null });
   }
   if (!out.some((v) => v.offered)) return { error: t("actions.noDuration") };
   return { data: out };
@@ -186,8 +201,14 @@ async function saveVariants(
     if (input.offered) {
       await tx.productVariant.upsert({
         where: { productId_duration: { productId, duration: input.duration } },
-        create: { productId, duration: input.duration, priceCents: input.priceCents, active: input.active },
-        update: { priceCents: input.priceCents, active: input.active },
+        create: {
+          productId,
+          duration: input.duration,
+          priceCents: input.priceCents,
+          active: input.active,
+          mirageTier: input.mirageTier,
+        },
+        update: { priceCents: input.priceCents, active: input.active, mirageTier: input.mirageTier },
       });
     } else if (current) {
       if (current._count.keys > 0 || current._count.orderItems > 0) {
@@ -378,6 +399,28 @@ export async function setOrderStatus(_prev: ActionState, fd: FormData): Promise<
   revalidateAdmin();
   revalidatePath("/account", "layout");
   return done(status === "REFUNDED" ? t("actions.markedRefunded") : t("actions.markedPaid"));
+}
+
+/**
+ * [MIRAGE] Stellt offene Mirage-Keys einer Bestellung manuell (nach-)aus. Nützlich, wenn die
+ * Mirage-API beim Kauf vorübergehend nicht erreichbar war. Idempotent (liefert über den
+ * stabilen Idempotency-Key dieselben Keys), setzt bereits ausgestellte Keys nicht neu.
+ */
+export async function reissueMirageKeys(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("orders");
+  const t = await getT("admin");
+  const orderId = str(fd, "orderId");
+  const order = await db.order.findUnique({ where: { id: orderId }, select: { id: true } });
+  if (!order) return fail(t("actions.orderNotFound"));
+
+  await ensureMirageKeysIssued(order.id);
+
+  const stillMissing = await db.orderItem.count({ where: { orderId: order.id, key: null } });
+  revalidateAdmin();
+  revalidatePath("/account", "layout");
+  return stillMissing > 0
+    ? { ok: false, message: t("actions.mirageStillMissing", { count: stillMissing }) }
+    : done(t("actions.mirageIssued"));
 }
 
 /* ───────────── Benutzer ───────────── */

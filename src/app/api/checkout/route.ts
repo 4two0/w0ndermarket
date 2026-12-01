@@ -4,7 +4,7 @@ import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { getAvailableKeyCountsByVariant } from "@/lib/products";
+import { getAvailableKeyCountsByVariant, MIRAGE_STOCK } from "@/lib/products";
 import { durationLabelFor } from "@/lib/i18n";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { formatEUR } from "@/lib/format";
@@ -93,7 +93,9 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const available = stock[variantId] ?? 0;
+    // [MIRAGE] Mirage-gebundene Varianten haben keinen Pool, gelten aber als verfügbar.
+    const mirageBound = !!variant.product.mirageProductRef && !!variant.mirageTier;
+    const available = mirageBound ? MIRAGE_STOCK : stock[variantId] ?? 0;
     if (available === 0) {
       return NextResponse.json({ error: t("checkout.soldOut", { name }) }, { status: 409 });
     }
