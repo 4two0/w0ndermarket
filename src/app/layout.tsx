@@ -3,6 +3,9 @@ import "./globals.css";
 import { I18nProvider } from "@/lib/i18n/client";
 import { messages } from "@/lib/i18n/messages";
 import { getLocale, getT } from "@/lib/i18n/server";
+import PromoBanner from "@/components/PromoBanner";
+import Footer from "@/components/Footer";
+import VerifyBanner from "@/components/auth/VerifyBanner";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT("common");
@@ -30,7 +33,12 @@ export default async function RootLayout({
       </head>
       <body>
         <I18nProvider locale={locale} messages={messages[locale]}>
-          {children}
+          {/* Globales Aktionsbanner (nur wenn im Admin aktiviert) ganz oben. */}
+          <PromoBanner />
+          {/* Hinweis auf noch nicht bestätigte E-Mail – direkt über dem Inhalt. */}
+          <VerifyBanner />
+          <div className="app-shell">{children}</div>
+          <Footer />
         </I18nProvider>
       </body>
     </html>

@@ -4,8 +4,10 @@ import { redirect } from "next/navigation";
 import "@/styles/account.css";
 import { getCurrentUser } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
+import { isDiscordLoginEnabled } from "@/lib/discord";
 import AuthShell from "@/components/account/AuthShell";
 import RegisterForm from "@/components/account/RegisterForm";
+import DiscordLoginButton from "@/components/auth/DiscordLoginButton";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -23,13 +25,20 @@ function safeNext(raw: string | string[] | undefined): string {
 export default async function RegisterPage({
   searchParams,
 }: {
-  searchParams: { next?: string | string[] };
+  searchParams: { next?: string | string[]; error?: string | string[]; ref?: string | string[] };
 }) {
   const next = safeNext(searchParams.next);
   const user = await getCurrentUser();
   if (user) redirect(next);
-  const t = await getT("auth");
+  const [t, tSocial, discordEnabled] = await Promise.all([
+    getT("auth"),
+    getT("social"),
+    isDiscordLoginEnabled(),
+  ]);
 
+  const hasError = (typeof searchParams.error === "string" ? searchParams.error : "") === "discord";
+  const refCode =
+    typeof searchParams.ref === "string" ? searchParams.ref.trim().replace(/[^A-Za-z0-9]/g, "").slice(0, 32) : "";
   const loginHref = next === "/account" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
 
   return (
@@ -42,7 +51,19 @@ export default async function RegisterPage({
         </>
       }
     >
-      <RegisterForm next={next} />
+      {hasError && (
+        <p className="acc-alert acc-alert-error" role="alert">
+          {tSocial("discord.failed")}
+        </p>
+      )}
+      {refCode && (
+        <p className="acc-alert acc-alert-ok" role="status">
+          Du wurdest eingeladen – dein Empfehlungscode <b className="acc-mono">{refCode.toUpperCase()}</b> wird
+          bei der Registrierung übernommen.
+        </p>
+      )}
+      <RegisterForm next={next} refCode={refCode} />
+      {discordEnabled && <DiscordLoginButton />}
     </AuthShell>
   );
 }

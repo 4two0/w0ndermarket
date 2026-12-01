@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Product, ProductVariantView } from "@/lib/products";
 import type { Formatters } from "@/lib/format";
 import type { Translator } from "@/lib/i18n/translate";
 import type { Messages } from "@/lib/i18n/messages";
-import { useDurationLabel, useFormat, useT } from "@/lib/i18n/client";
+import { useDurationLabel, useFormat, useLocale, useT } from "@/lib/i18n/client";
+import { INTL_TAGS } from "@/lib/i18n/config";
 import { CART_STORAGE_KEY, LEGACY_CART_STORAGE_KEY } from "@/lib/cart-storage";
 import SiteHeader, { type HeaderUser } from "./SiteHeader";
 
@@ -18,11 +20,21 @@ interface CartLine {
 type Cart = Record<string, CartLine>; // variantId -> Zeile
 const MAX_PER_LINE = 10;
 
+/** Sortier-Optionen des Katalogs. */
+type SortKey = "newest" | "priceAsc" | "priceDesc" | "name";
+
 interface ShopProps {
   /** Aktive Produkte inkl. aktiver Laufzeit-Varianten und deren freiem Bestand. */
   products: Product[];
   user: HeaderUser | null;
-  customerCount: number;
+  /** Server-gerenderter Hero-Bereich (Startseite). */
+  hero?: ReactNode;
+  /** Server-gerenderte Zusatz-Sektionen unter dem Katalog (Startseite). */
+  sections?: ReactNode;
+  /** Discord-Einladungslink für die Kopfzeile (aus den Einstellungen). */
+  discordInvite?: string;
+  /** Guthaben des angemeldeten Nutzers in Cent (für die „Guthaben einsetzen"-Option). */
+  balanceCents?: number;
 }
 
 interface VariantRef {
@@ -61,10 +73,6 @@ function productAvailability(p: Product, t: ShopT): { label: string; cls: string
 /** "ab"-Preis nur, wenn es mehrere Laufzeiten gibt. */
 function priceLabel(p: Product, t: ShopT, fmt: Formatters): string {
   return p.variants.length > 1 ? t("price.from", { price: fmt.eur(p.fromPriceCents) }) : fmt.eur(p.fromPriceCents);
-}
-
-function firstInStock(p: Product): ProductVariantView | null {
-  return p.variants.find((v) => v.stock > 0) ?? null;
 }
 
 /**
@@ -133,10 +141,12 @@ function loadCart(
   return { cart, changed };
 }
 
-export default function Shop({ products, user, customerCount }: ShopProps) {
+export default function Shop({ products, user, hero, sections, discordInvite, balanceCents = 0 }: ShopProps) {
   const t = useT("shop");
   const tc = useT("common");
+  const tw = useT("wallet");
   const fmt = useFormat();
+  const locale = useLocale();
   const durationLabel = useDurationLabel();
   const [cart, setCart] = useState<Cart>({});
   const [cartLoaded, setCartLoaded] = useState(false);
@@ -144,12 +154,14 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
   const [canceled, setCanceled] = useState(false);
   /** null = alle Kategorien. */
   const [activeCat, setActiveCat] = useState<string | null>(null);
-  const [detail, setDetail] = useState<Product | null>(null);
-  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortKey>("newest");
   const [cartOpen, setCartOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const optionRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // [COMMERCE] Gutscheincode + Guthaben-Einsatz werden an /api/checkout übergeben.
+  const [coupon, setCoupon] = useState("");
+  const [useBalance, setUseBalance] = useState(false);
 
   const variantIndex = useMemo(() => {
     const m = new Map<string, VariantRef>();
@@ -167,7 +179,10 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
     if (changed) setCartAdjusted(true);
     setCartLoaded(true);
     try {
-      setCanceled(new URLSearchParams(window.location.search).get("canceled") === "1");
+      const params = new URLSearchParams(window.location.search);
+      setCanceled(params.get("canceled") === "1");
+      // Von der Produktseite kommend (?cart=1) den Warenkorb direkt öffnen.
+      if (params.get("cart") === "1") setCartOpen(true);
     } catch {}
   }, [variantIndex, products]);
 
@@ -179,10 +194,32 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
   }, [cart, cartLoaded]);
 
   const cats = useMemo(() => Array.from(new Set(products.map((p) => p.cat))), [products]);
-  const list = useMemo(
-    () => products.filter((p) => activeCat === null || p.cat === activeCat),
-    [products, activeCat]
-  );
+
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = products.filter((p) => {
+      if (activeCat !== null && p.cat !== activeCat) return false;
+      if (!q) return true;
+      return `${p.title} ${p.sub} ${p.cat}`.toLowerCase().includes(q);
+    });
+    const collator = new Intl.Collator(INTL_TAGS[locale], { sensitivity: "base", numeric: true });
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      switch (sort) {
+        case "priceAsc":
+          return a.fromPriceCents - b.fromPriceCents;
+        case "priceDesc":
+          return b.fromPriceCents - a.fromPriceCents;
+        case "name":
+          return collator.compare(a.title, b.title);
+        case "newest":
+        default:
+          return b.createdAtMs - a.createdAtMs;
+      }
+    });
+    return sorted;
+  }, [products, activeCat, query, sort, locale]);
+
   const items = useMemo(
     () =>
       Object.values(cart)
@@ -227,11 +264,6 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
     setError(null);
   }
 
-  function openDetail(p: Product) {
-    setDetail(p);
-    setSelectedVariantId((firstInStock(p) ?? p.variants[0])?.id ?? null);
-  }
-
   async function checkout() {
     setLoading(true);
     setError(null);
@@ -241,6 +273,8 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           items: items.map(({ p, v, qty }) => ({ productId: p.id, variantId: v.id, qty })),
+          couponCode: coupon.trim() || undefined,
+          useBalance: useBalance || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -254,57 +288,17 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
     }
   }
 
-  // Tastatursteuerung der Laufzeit-Auswahl (Radiogroup): Pfeiltasten, Pos1, Ende.
-  function onDurationKeyDown(e: KeyboardEvent<HTMLDivElement>, p: Product) {
-    const enabled = p.variants.filter((v) => v.stock > 0);
-    if (enabled.length === 0) return;
-    const idx = enabled.findIndex((v) => v.id === selectedVariantId);
-    let next: ProductVariantView | null = null;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = enabled[(idx + 1) % enabled.length];
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
-      next = enabled[(idx - 1 + enabled.length) % enabled.length];
-    else if (e.key === "Home") next = enabled[0];
-    else if (e.key === "End") next = enabled[enabled.length - 1];
-    if (!next) return;
-    e.preventDefault();
-    setSelectedVariantId(next.id);
-    optionRefs.current[next.id]?.focus();
-  }
-
-  const selected: ProductVariantView | null =
-    detail?.variants.find((v) => v.id === selectedVariantId) ?? null;
-  const detailSoldOut = detail ? totalStock(detail) === 0 : true;
+  const filtersActive = activeCat !== null || query.trim() !== "";
 
   return (
     <>
-      <SiteHeader user={user} cartCount={totalQty} onCartClick={() => setCartOpen(true)} />
+      <SiteHeader user={user} cartCount={totalQty} onCartClick={() => setCartOpen(true)} discordInvite={discordInvite} />
 
-      <section className="hero">
-        <div className="wrap inner">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="logo" src="/logo.png" alt={t("hero.logoAlt")} />
-          <p>{t("hero.tagline")}</p>
-          <a className="cta" href="#katalog">
-            {t("hero.cta")}
-          </a>
-          <div className="stats">
-            <div className="stat">
-              <b className="chrome">{fmt.number(customerCount)}</b>
-              <span>{tc("customer")}</span>
-            </div>
-            <div className="stat">
-              <b className="chrome">24/7</b>
-              <span>{t("hero.support")}</span>
-            </div>
-          </div>
-        </div>
-      </section>
+      {hero}
 
       <main id="katalog">
         <div className="wrap inner">
-          {canceled && (
-            <div className="notice">{t("catalog.canceled")}</div>
-          )}
+          {canceled && <div className="notice">{t("catalog.canceled")}</div>}
           <div className="section-head">
             <h2 className="chrome">{t("catalog.title")}</h2>
             <span style={{ color: "var(--muted)", fontSize: ".9rem" }}>
@@ -312,24 +306,61 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
             </span>
           </div>
 
+          <div className="shop-toolbar">
+            <label className="search">
+              <span className="sr-only">{t("toolbar.searchLabel")}</span>
+              <svg className="search-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
+                <path d="m20 20-3.2-3.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("toolbar.searchPlaceholder")}
+                aria-label={t("toolbar.searchLabel")}
+              />
+            </label>
+            <label className="sortbox">
+              <span className="sr-only">{t("toolbar.sortLabel")}</span>
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label={t("toolbar.sortLabel")}>
+                <option value="newest">{t("toolbar.sortNewest")}</option>
+                <option value="priceAsc">{t("toolbar.sortPriceAsc")}</option>
+                <option value="priceDesc">{t("toolbar.sortPriceDesc")}</option>
+                <option value="name">{t("toolbar.sortName")}</option>
+              </select>
+            </label>
+          </div>
+
           <div className="filters" role="group" aria-label={t("catalog.filterLabel")}>
             <button className="chip" aria-pressed={activeCat === null} onClick={() => setActiveCat(null)}>
               {t("catalog.all")}
             </button>
             {cats.map((c) => (
-              <button
-                key={c}
-                className="chip"
-                aria-pressed={c === activeCat}
-                onClick={() => setActiveCat(c)}
-              >
+              <button key={c} className="chip" aria-pressed={c === activeCat} onClick={() => setActiveCat(c)}>
                 {c}
               </button>
             ))}
           </div>
 
           {list.length === 0 ? (
-            <div className="empty">{t("catalog.empty")}</div>
+            <div className="empty">
+              {filtersActive ? t("toolbar.noResults") : t("catalog.empty")}
+              {filtersActive && (
+                <>
+                  <br />
+                  <button
+                    className="link-btn"
+                    onClick={() => {
+                      setActiveCat(null);
+                      setQuery("");
+                    }}
+                  >
+                    {t("toolbar.reset")}
+                  </button>
+                </>
+              )}
+            </div>
           ) : (
             <div className="grid">
               {list.map((p) => {
@@ -338,18 +369,29 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                 const single = p.variants.length === 1 ? p.variants[0] : null;
                 const addable = single ? canAdd(single.id) : !soldOut;
                 return (
-                  <article key={p.id} className="card" onClick={() => openDetail(p)}>
+                  <article key={p.id} className="card">
                     <div
                       className="thumb"
-                      style={{
-                        background: `linear-gradient(135deg, ${p.color}, ${p.color}aa)`,
-                      }}
+                      style={
+                        p.imageUrl
+                          ? undefined
+                          : { background: `linear-gradient(135deg, ${p.color}, ${p.color}aa)` }
+                      }
                     >
                       {p.badge && <span className="tag">{p.badge}</span>}
-                      <span className="glyph">{initials(p.title)}</span>
+                      {p.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img className="thumb-img" src={p.imageUrl} alt="" loading="lazy" />
+                      ) : (
+                        <span className="glyph">{initials(p.title)}</span>
+                      )}
                     </div>
                     <div className="card-body">
-                      <h3>{p.title}</h3>
+                      <h3>
+                        <Link className="card-link" href={`/product/${p.id}`}>
+                          {p.title}
+                        </Link>
+                      </h3>
                       <div className="sub">
                         {p.cat} · {p.sub}
                       </div>
@@ -362,23 +404,23 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                         <span className="price chrome">{priceLabel(p, t, fmt)}</span>
                         <span className={`avail ${av.cls}`}>{av.label}</span>
                       </div>
-                      <button
-                        className="add"
-                        disabled={!addable}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (single) add(p.id, single.id);
-                          else openDetail(p);
-                        }}
-                      >
-                        {soldOut
-                          ? t("stock.soldOut")
-                          : !single
-                            ? t("card.chooseDuration")
+                      {single ? (
+                        <button
+                          className="add"
+                          disabled={!addable}
+                          onClick={() => add(p.id, single.id)}
+                        >
+                          {soldOut
+                            ? t("stock.soldOut")
                             : addable
                               ? t("card.addToCart")
                               : t("card.maxInCart")}
-                      </button>
+                        </button>
+                      ) : (
+                        <Link className="add add-link" href={`/product/${p.id}`}>
+                          {soldOut ? t("stock.soldOut") : t("card.chooseDuration")}
+                        </Link>
+                      )}
                     </div>
                   </article>
                 );
@@ -388,109 +430,7 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
         </div>
       </main>
 
-      <footer>
-        <div className="wrap inner">
-          <span>w0nder.Market</span>
-          <span>{t("footer.copyright", { year: String(new Date().getFullYear()) })}</span>
-        </div>
-      </footer>
-
-      {/* Produktdetail */}
-      {detail && (
-        <>
-          <div className="scrim" onClick={() => setDetail(null)} />
-          <aside className="panel detail" aria-label={t("detail.aria")}>
-            <div className="panel-head">
-              <h2 className="chrome">{t("detail.title")}</h2>
-              <button className="x" onClick={() => setDetail(null)} aria-label={t("detail.close")}>
-                ✕
-              </button>
-            </div>
-            <div className="panel-body">
-              <div
-                className="big"
-                style={{
-                  background: `linear-gradient(135deg, ${detail.color}, ${detail.color}aa)`,
-                }}
-              >
-                {initials(detail.title)}
-              </div>
-              <h2>{detail.title}</h2>
-              <div className="dsub">
-                {detail.cat} · {detail.sub}
-              </div>
-              <div className="dprice chrome">
-                {selected ? fmt.eur(selected.priceCents) : priceLabel(detail, t, fmt)}
-              </div>
-
-              <div className="dur-label" id="dur-label">
-                {t("detail.duration")}
-              </div>
-              <div
-                className="dur-group"
-                role="radiogroup"
-                aria-labelledby="dur-label"
-                onKeyDown={(e) => onDurationKeyDown(e, detail)}
-              >
-                {detail.variants.map((v) => {
-                  const isSel = v.id === selectedVariantId;
-                  const out = v.stock === 0;
-                  const sl = stockLabel(v.stock, t);
-                  const focusable = isSel || (!selected && v.id === firstInStock(detail)?.id);
-                  return (
-                    <button
-                      key={v.id}
-                      ref={(el) => {
-                        optionRefs.current[v.id] = el;
-                      }}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSel}
-                      disabled={out}
-                      tabIndex={focusable ? 0 : -1}
-                      className="dur-opt"
-                      onClick={() => setSelectedVariantId(v.id)}
-                    >
-                      <span className="dur-name">{durationLabel(v.duration)}</span>
-                      <span className="dur-price">{fmt.eur(v.priceCents)}</span>
-                      <span className={`dur-stock avail ${sl.cls}`}>{sl.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {detail.features.length > 0 && (
-                <>
-                  <strong>{t("detail.included")}</strong>
-                  <ul>
-                    {detail.features.map((f) => (
-                      <li key={f}>{f}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-            <div className="panel-foot">
-              <button
-                className="btn-primary"
-                disabled={!selected || selected.stock === 0 || !canAdd(selected.id)}
-                onClick={() => {
-                  if (!selected) return;
-                  add(detail.id, selected.id);
-                  setDetail(null);
-                  setCartOpen(true);
-                }}
-              >
-                {detailSoldOut || !selected || selected.stock === 0
-                  ? t("stock.soldOut")
-                  : canAdd(selected.id)
-                    ? t("detail.addWithDuration", { duration: durationLabel(selected.duration) })
-                    : t("card.maxInCart")}
-              </button>
-            </div>
-          </aside>
-        </>
-      )}
+      {sections}
 
       {/* Warenkorb */}
       {cartOpen && (
@@ -516,9 +456,7 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                   <div className="cart-line" key={v.id}>
                     <div
                       className="mini"
-                      style={{
-                        background: `linear-gradient(135deg, ${p.color}, ${p.color}aa)`,
-                      }}
+                      style={{ background: `linear-gradient(135deg, ${p.color}, ${p.color}aa)` }}
                     >
                       {initials(p.title)}
                     </div>
@@ -531,11 +469,7 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
                           −
                         </button>
                         <b>{qty}</b>
-                        <button
-                          onClick={() => add(p.id, v.id)}
-                          disabled={!canAdd(v.id)}
-                          aria-label={t("cart.increase")}
-                        >
+                        <button onClick={() => add(p.id, v.id)} disabled={!canAdd(v.id)} aria-label={t("cart.increase")}>
                           +
                         </button>
                       </div>
@@ -551,19 +485,45 @@ export default function Shop({ products, user, customerCount }: ShopProps) {
             </div>
             <div className="panel-foot">
               {error && (
-                <div style={{ color: "var(--warn)", fontSize: ".85rem", marginBottom: 10 }}>
-                  {error}
-                </div>
+                <div style={{ color: "var(--warn)", fontSize: ".85rem", marginBottom: 10 }}>{error}</div>
+              )}
+              {/* [COMMERCE] Gutscheincode + Guthaben einsetzen */}
+              <div className="cart-coupon">
+                <label className="cart-coupon-label" htmlFor="cart-coupon">
+                  {tw("coupon.label")}
+                </label>
+                <input
+                  id="cart-coupon"
+                  className="cart-coupon-input"
+                  type="text"
+                  autoComplete="off"
+                  placeholder={tw("coupon.placeholder")}
+                  value={coupon}
+                  onChange={(e) => setCoupon(e.target.value.toUpperCase())}
+                  disabled={loading}
+                />
+              </div>
+              {balanceCents > 0 && (
+                <label className="cart-balance">
+                  <input
+                    type="checkbox"
+                    checked={useBalance}
+                    onChange={(e) => setUseBalance(e.target.checked)}
+                    disabled={loading}
+                  />
+                  <span>
+                    {tw("checkout.useBalance")}{" "}
+                    <span className="cart-balance-avail">
+                      {tw("checkout.balanceAvailable", { amount: fmt.eur(balanceCents) })}
+                    </span>
+                  </span>
+                </label>
               )}
               <div className="total-row">
                 <span className="t">{tc("total")}</span>
                 <b>{fmt.eur(totalCents)}</b>
               </div>
-              <button
-                className="btn-primary"
-                disabled={items.length === 0 || loading}
-                onClick={checkout}
-              >
+              <button className="btn-primary" disabled={items.length === 0 || loading} onClick={checkout}>
                 {loading ? t("cart.redirecting") : t("cart.checkout")}
               </button>
             </div>

@@ -4,9 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useT } from "@/lib/i18n/client";
 
+// Reihenfolge der Kontonavigation. Routen-Status:
+//   /account            – Übersicht (vorhanden)
+//   /account/orders     – Bestellungen (vorhanden)
+//   /account/balance    – Guthaben (wird von einem anderen Agenten dieser Welle gebaut)
+//   /account/referrals  – Empfehlungen (wird von einem anderen Agenten dieser Welle gebaut)
+//   /account/reviews    – Bewertungen (vorhanden, dieser Agent)
+//   /account/tickets    – Support (vorhanden, dieser Agent)
+//   /account/settings   – Einstellungen (wird von einem anderen Agenten dieser Welle gebaut)
 const LINKS = [
   { href: "/account", key: "overview" },
   { href: "/account/orders", key: "orders" },
+  { href: "/account/balance", key: "balance" },
+  { href: "/account/referrals", key: "referrals" },
+  { href: "/account/reviews", key: "reviews" },
+  { href: "/account/tickets", key: "support" },
   { href: "/account/settings", key: "settings" },
 ] as const;
 

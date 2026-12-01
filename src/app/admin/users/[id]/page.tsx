@@ -1,17 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getFormat, getT } from "@/lib/i18n/server";
 import { setUserBanned, setUserRole } from "@/lib/admin-actions";
 import ConfirmAction from "@/components/admin/ConfirmAction";
+import BalanceAdjustForm from "@/components/admin/BalanceAdjustForm";
 import { OrderStatusBadge, RoleBadge } from "@/components/admin/StatusBadge";
 import { safeDecode, shortId } from "@/components/admin/utils";
 
 type Props = { params: { id: string } };
 
 export default async function UserDetail({ params }: Props) {
-  const admin = await requireAdmin();
+  const admin = await requirePermission("users");
   const [t, { eur: formatEUR, date: formatDate, dateTime: formatDateTime }] = await Promise.all([
     getT("admin"),
     getFormat(),
@@ -25,6 +26,7 @@ export default async function UserDetail({ params }: Props) {
       role: true,
       customerSince: true,
       banned: true,
+      balanceCents: true,
       createdAt: true,
       updatedAt: true,
       orders: {
@@ -143,6 +145,9 @@ export default async function UserDetail({ params }: Props) {
                 />
               </>
             )}
+          </div>
+          <div className="a-action-block">
+            <BalanceAdjustForm id={user.id} balanceCents={user.balanceCents} />
           </div>
         </section>
       </div>

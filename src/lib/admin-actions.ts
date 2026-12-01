@@ -2,19 +2,26 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { DURATIONS, type DurationCode } from "@/lib/durations";
 import { getDurationLabel, getT } from "@/lib/i18n/server";
 import type { Translator } from "@/lib/i18n/translate";
 import type { Messages } from "@/lib/i18n/messages";
+import { deletePublicImage, savePrivateFile, savePublicImage } from "@/lib/uploads";
+import { setSetting, SETTING_KEYS } from "@/lib/settings";
+import { LOCALES, isLocale } from "@/lib/i18n/config";
+import { PERMISSIONS, serializePermissions, type Permission } from "@/lib/permissions";
+import { notifyRestocked } from "@/lib/restock";
 
-// Server Actions des Admin-Panels. Jede Action prüft zuerst requireAdmin().
+// Server Actions des Admin-Panels. Jede Action prüft zuerst die passende Berechtigung
+// (requirePermission) bzw. requireAdmin für Rollen-/Rechtevergabe.
 
 export type ActionState = { ok: boolean; message: string } | null;
 
 type AdminT = Translator<Messages["admin"]>;
+type AdminxT = Translator<Messages["adminx"]>;
 type DurationLabel = (code: string | null | undefined) => string;
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -58,6 +65,8 @@ type ProductInput = {
   color: string;
   badge: string | null;
   features: string;
+  description: string | null;
+  deliveryNote: string | null;
   active: boolean;
   sortOrder: number;
 };
@@ -69,6 +78,8 @@ function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error
   const color = str(fd, "color") || "#3b82f6";
   const badge = str(fd, "badge");
   const featuresRaw = typeof fd.get("features") === "string" ? (fd.get("features") as string) : "";
+  const description = str(fd, "description");
+  const deliveryNote = str(fd, "deliveryNote");
   const sortRaw = str(fd, "sortOrder") || "0";
 
   if (!category) return { error: t("actions.categoryMissing") };
@@ -79,6 +90,8 @@ function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error
 
   if (!HEX_RE.test(color)) return { error: t("actions.invalidColor") };
   if (badge.length > 30) return { error: t("actions.badgeTooLong", { max: 30 }) };
+  if (description.length > 5000) return { error: t("actions.subtitleTooLong", { max: 5000 }) };
+  if (deliveryNote.length > 5000) return { error: t("actions.subtitleTooLong", { max: 5000 }) };
 
   if (!/^-?\d{1,6}$/.test(sortRaw)) return { error: t("actions.sortNotInteger") };
   const sortOrder = parseInt(sortRaw, 10);
@@ -97,6 +110,8 @@ function readProductInput(fd: FormData, t: AdminT): { data?: ProductInput; error
       color: color.toLowerCase(),
       badge: badge || null,
       features: JSON.stringify(features),
+      description: description || null,
+      deliveryNote: deliveryNote || null,
       active: fd.get("active") === "on",
       sortOrder,
     },
@@ -182,7 +197,7 @@ async function saveVariants(
 /* ───────────── Produkte ───────────── */
 
 export async function createProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("products");
   const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const id = str(fd, "id").toLowerCase();
   if (!id) return fail(t("actions.idMissing"));
@@ -209,7 +224,7 @@ export async function createProduct(_prev: ActionState, fd: FormData): Promise<A
 }
 
 export async function updateProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("products");
   const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const id = str(fd, "id");
   const parsed = readProductInput(fd, t);
@@ -235,7 +250,7 @@ export async function updateProduct(_prev: ActionState, fd: FormData): Promise<A
 }
 
 export async function toggleProductActive(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("products");
   const t = await getT("admin");
   const id = str(fd, "id");
   const product = await db.product.findUnique({ where: { id }, select: { active: true } });
@@ -245,13 +260,16 @@ export async function toggleProductActive(_prev: ActionState, fd: FormData): Pro
     data: { active: !product.active },
     select: { active: true },
   });
+  if (updated.active) {
+    await notifyRestocked(id).catch((err) => console.error("[restock]", err));
+  }
   revalidateAdmin();
   revalidateShop();
   return done(updated.active ? t("actions.activated") : t("actions.deactivated"));
 }
 
 export async function deleteProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("products");
   const t = await getT("admin");
   const id = str(fd, "id");
   const product = await db.product.findUnique({
@@ -272,7 +290,7 @@ export async function deleteProduct(_prev: ActionState, fd: FormData): Promise<A
 /* ───────────── Lagerbestand (Keys) ───────────── */
 
 export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("keys");
   const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const productId = str(fd, "productId");
   const variantId = str(fd, "variantId");
@@ -315,6 +333,8 @@ export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionS
 
   if (fresh.length > 0) {
     await db.licenseKey.createMany({ data: fresh.map((value) => ({ productId, variantId, value })) });
+    // Wieder-auf-Lager-Mails dürfen das Hinzufügen nie scheitern lassen.
+    await notifyRestocked(productId, variantId).catch((err) => console.error("[restock]", err));
   }
   revalidateAdmin();
   revalidateShop();
@@ -325,7 +345,7 @@ export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionS
 }
 
 export async function deleteKey(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("keys");
   const t = await getT("admin");
   const id = str(fd, "id");
   // Nur verfügbare (nicht gelieferte) Keys dürfen gelöscht werden.
@@ -339,7 +359,7 @@ export async function deleteKey(_prev: ActionState, fd: FormData): Promise<Actio
 /* ───────────── Bestellungen ───────────── */
 
 export async function setOrderStatus(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requirePermission("orders");
   const t = await getT("admin");
   const id = str(fd, "id");
   const status = str(fd, "status");
@@ -372,7 +392,7 @@ export async function setUserRole(_prev: ActionState, fd: FormData): Promise<Act
 }
 
 export async function setUserBanned(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requirePermission("users");
   const t = await getT("admin");
   const id = str(fd, "id");
   const banned = str(fd, "banned") === "true";
@@ -382,4 +402,452 @@ export async function setUserBanned(_prev: ActionState, fd: FormData): Promise<A
   await db.user.update({ where: { id }, data: { banned } });
   revalidateAdmin();
   return done(banned ? t("actions.banned") : t("actions.unbanned"));
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Erweiterte Admin-Bereiche (Namespace "adminx"): Produktmedien, Gutscheine,
+   Einstellungen, Rechtstexte, FAQ, Bewertungen, Support, Team & Guthaben.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/** Signierter Euro-Betrag ("-5,00" / "5" / "-3.5") → Cent; null bei Fehler. */
+function parseSignedPriceToCents(raw: string): number | null {
+  const trimmed = raw.replace(/\s|€/g, "");
+  const neg = trimmed.startsWith("-");
+  const body = neg ? trimmed.slice(1) : trimmed;
+  const cents = parsePriceToCents(body);
+  if (cents === null) return null;
+  return neg ? -cents : cents;
+}
+
+/** Nicht-negative Ganzzahl aus einem Feld; leeres Feld → fallback. */
+function intOrNull(raw: string): number | null {
+  if (!raw) return null;
+  if (!/^\d{1,9}$/.test(raw)) return null;
+  return parseInt(raw, 10);
+}
+
+/** Dateiname aus einer /api/files/<name>-URL für deletePublicImage. */
+function imageNameFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const name = url.split("/").pop();
+  return name || null;
+}
+
+function getFile(fd: FormData, key: string): File | null {
+  const v = fd.get(key);
+  return v instanceof File && v.size > 0 ? v : null;
+}
+
+/* ───────────── Produktmedien (Bild & Lieferdatei) ───────────── */
+
+export async function uploadProductImage(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const file = getFile(fd, "image");
+  if (!file) return fail(t("actions.noFile"));
+  const product = await db.product.findUnique({ where: { id }, select: { imageUrl: true } });
+  if (!product) return fail(t("actions.productNotFound"));
+  let saved;
+  try {
+    saved = await savePublicImage(file);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : t("actions.uploadFailed"));
+  }
+  const oldName = imageNameFromUrl(product.imageUrl);
+  await db.product.update({ where: { id }, data: { imageUrl: saved.url } });
+  if (oldName) await deletePublicImage(oldName);
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.imageSaved"));
+}
+
+export async function removeProductImage(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const product = await db.product.findUnique({ where: { id }, select: { imageUrl: true } });
+  if (!product) return fail(t("actions.productNotFound"));
+  const oldName = imageNameFromUrl(product.imageUrl);
+  await db.product.update({ where: { id }, data: { imageUrl: null } });
+  if (oldName) await deletePublicImage(oldName);
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.imageRemoved"));
+}
+
+export async function uploadProductFile(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const file = getFile(fd, "file");
+  if (!file) return fail(t("actions.noFile"));
+  const product = await db.product.findUnique({ where: { id }, select: { id: true } });
+  if (!product) return fail(t("actions.productNotFound"));
+  let saved;
+  try {
+    saved = await savePrivateFile(file);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : t("actions.uploadFailed"));
+  }
+  await db.product.update({ where: { id }, data: { deliveryFile: saved.name } });
+  revalidateAdmin();
+  return done(t("actions.fileSaved"));
+}
+
+export async function removeProductFile(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const product = await db.product.findUnique({ where: { id }, select: { id: true } });
+  if (!product) return fail(t("actions.productNotFound"));
+  await db.product.update({ where: { id }, data: { deliveryFile: null } });
+  revalidateAdmin();
+  return done(t("actions.fileRemoved"));
+}
+
+/* ───────────── Gutscheine ───────────── */
+
+const COUPON_CODE_RE = /^[A-Z0-9-]{2,40}$/;
+
+type CouponInput = {
+  code: string;
+  percentOff: number | null;
+  amountOffCents: number | null;
+  minOrderCents: number;
+  maxUses: number | null;
+  validUntil: Date | null;
+  active: boolean;
+};
+
+function readCouponInput(fd: FormData, t: AdminxT): { data?: CouponInput; error?: string } {
+  const code = str(fd, "code").toUpperCase();
+  if (!code) return { error: t("actions.couponCodeMissing") };
+  if (!COUPON_CODE_RE.test(code)) return { error: t("actions.couponCodeInvalid") };
+
+  const type = str(fd, "type");
+  let percentOff: number | null = null;
+  let amountOffCents: number | null = null;
+  if (type === "amount") {
+    const cents = parsePriceToCents(str(fd, "amountOff"));
+    if (cents === null || cents <= 0) return { error: t("actions.couponAmountRange") };
+    amountOffCents = cents;
+  } else {
+    const pRaw = str(fd, "percentOff");
+    const p = intOrNull(pRaw);
+    if (p === null || p < 1 || p > 100) return { error: t("actions.couponPercentRange") };
+    percentOff = p;
+  }
+
+  const minCents = parsePriceToCents(str(fd, "minOrder") || "0");
+  const minOrderCents = minCents === null ? 0 : minCents;
+
+  const maxUses = intOrNull(str(fd, "maxUses"));
+
+  let validUntil: Date | null = null;
+  const validRaw = str(fd, "validUntil");
+  if (validRaw) {
+    const d = new Date(`${validRaw}T23:59:59`);
+    if (Number.isNaN(d.getTime())) return { error: t("actions.invalidDate") };
+    validUntil = d;
+  }
+
+  return {
+    data: { code, percentOff, amountOffCents, minOrderCents, maxUses, validUntil, active: fd.get("active") === "on" },
+  };
+}
+
+export async function createCoupon(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("coupons");
+  const t = await getT("adminx");
+  const parsed = readCouponInput(fd, t);
+  if (!parsed.data) return fail(parsed.error ?? t("actions.invalidInput"));
+  const exists = await db.coupon.findUnique({ where: { code: parsed.data.code }, select: { id: true } });
+  if (exists) return fail(t("actions.couponCodeExists", { code: parsed.data.code }));
+  await db.coupon.create({ data: parsed.data });
+  revalidateAdmin();
+  return done(t("actions.couponCreated"));
+}
+
+export async function updateCoupon(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("coupons");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const current = await db.coupon.findUnique({ where: { id }, select: { id: true } });
+  if (!current) return fail(t("actions.couponNotFound"));
+  const parsed = readCouponInput(fd, t);
+  if (!parsed.data) return fail(parsed.error ?? t("actions.invalidInput"));
+  const clash = await db.coupon.findUnique({ where: { code: parsed.data.code }, select: { id: true } });
+  if (clash && clash.id !== id) return fail(t("actions.couponCodeExists", { code: parsed.data.code }));
+  await db.coupon.update({ where: { id }, data: parsed.data });
+  revalidateAdmin();
+  return done(t("actions.couponSaved"));
+}
+
+export async function toggleCoupon(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("coupons");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const coupon = await db.coupon.findUnique({ where: { id }, select: { active: true } });
+  if (!coupon) return fail(t("actions.couponNotFound"));
+  const updated = await db.coupon.update({ where: { id }, data: { active: !coupon.active }, select: { active: true } });
+  revalidateAdmin();
+  return done(updated.active ? t("actions.couponActivated") : t("actions.couponDeactivated"));
+}
+
+export async function deleteCoupon(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("coupons");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const res = await db.coupon.deleteMany({ where: { id } });
+  if (res.count === 0) return fail(t("actions.couponNotFound"));
+  revalidateAdmin();
+  return done(t("actions.couponDeleted"));
+}
+
+/* ───────────── Einstellungen ───────────── */
+
+function localizedJson(fd: FormData, prefix: string): string {
+  const obj: Record<string, string> = {};
+  for (const l of LOCALES) obj[l] = str(fd, `${prefix}_${l}`);
+  return JSON.stringify(obj);
+}
+
+function eurFieldToCents(raw: string): number {
+  const cents = parsePriceToCents(raw || "0");
+  return cents === null ? 0 : cents;
+}
+
+export async function saveSettings(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("settings");
+  const t = await getT("adminx");
+
+  const discordInvite = str(fd, "discordInvite");
+  if (discordInvite && !/^https:\/\/\S+$/.test(discordInvite)) return fail(t("actions.invalidInput"));
+
+  const guildId = str(fd, "discordGuildId");
+  const roleId = str(fd, "discordVerifyRoleId");
+  if (guildId && !/^\d{5,25}$/.test(guildId)) return fail(t("actions.invalidInput"));
+  if (roleId && !/^\d{5,25}$/.test(roleId)) return fail(t("actions.invalidInput"));
+
+  const lowStockRaw = str(fd, "lowStockThreshold") || "3";
+  if (!/^\d{1,5}$/.test(lowStockRaw)) return fail(t("actions.invalidNumber"));
+
+  // Kundenstufen (parallele Arrays tier_name[], tier_min[], tier_pct[]).
+  const names = fd.getAll("tier_name").map((v) => String(v).trim());
+  const mins = fd.getAll("tier_min").map((v) => String(v).trim());
+  const pcts = fd.getAll("tier_pct").map((v) => String(v).trim());
+  const tiers: { name: string; minSpentCents: number; percentOff: number }[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i];
+    if (!name) continue;
+    const minSpentCents = eurFieldToCents(mins[i] ?? "0");
+    const pct = intOrNull(pcts[i] ?? "0") ?? 0;
+    if (pct < 0 || pct > 100) return fail(t("actions.invalidNumber"));
+    tiers.push({ name: name.slice(0, 40), minSpentCents, percentOff: pct });
+  }
+  tiers.sort((a, b) => a.minSpentCents - b.minSpentCents);
+
+  await Promise.all([
+    setSetting(SETTING_KEYS.bannerEnabled, fd.get("bannerEnabled") === "on" ? "1" : "0"),
+    setSetting(SETTING_KEYS.bannerText, localizedJson(fd, "bannerText")),
+    setSetting(SETTING_KEYS.heroSubtitle, localizedJson(fd, "heroSubtitle")),
+    setSetting(SETTING_KEYS.discordInvite, discordInvite),
+    setSetting(SETTING_KEYS.discordLoginEnabled, fd.get("discordLoginEnabled") === "on" ? "1" : "0"),
+    setSetting(SETTING_KEYS.discordGuildId, guildId),
+    setSetting(SETTING_KEYS.discordVerifyRoleId, roleId),
+    setSetting(SETTING_KEYS.guestCheckout, fd.get("guestCheckout") === "on" ? "1" : "0"),
+    setSetting(SETTING_KEYS.referralRewardCents, String(eurFieldToCents(str(fd, "referralReward")))),
+    setSetting(SETTING_KEYS.referralFriendCents, String(eurFieldToCents(str(fd, "referralFriend")))),
+    setSetting(SETTING_KEYS.lowStockThreshold, String(parseInt(lowStockRaw, 10))),
+    setSetting(SETTING_KEYS.tierThresholds, JSON.stringify(tiers)),
+  ]);
+
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.settingsSaved"));
+}
+
+/* ───────────── Rechtstexte (Pages) ───────────── */
+
+const LEGAL_SLUGS = ["impressum", "datenschutz", "agb", "widerruf"] as const;
+
+export async function savePage(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("pages");
+  const t = await getT("adminx");
+  const slug = str(fd, "slug");
+  const locale = str(fd, "locale");
+  if (!(LEGAL_SLUGS as readonly string[]).includes(slug)) return fail(t("actions.invalidSlug"));
+  if (!isLocale(locale)) return fail(t("actions.invalidLocale"));
+  const title = str(fd, "title");
+  if (!title) return fail(t("actions.titleMissing"));
+  if (title.length > 200) return fail(t("actions.titleMissing"));
+  const content = typeof fd.get("content") === "string" ? (fd.get("content") as string) : "";
+  if (content.length > 50000) return fail(t("actions.invalidInput"));
+
+  await db.page.upsert({
+    where: { slug_locale: { slug, locale } },
+    create: { slug, locale, title, content },
+    update: { title, content },
+  });
+  revalidateAdmin();
+  revalidatePath(`/${slug}`, "layout");
+  return done(t("actions.pageSaved"));
+}
+
+/* ───────────── FAQ ───────────── */
+
+function readFaqInput(fd: FormData, t: AdminxT): { data?: { locale: string; question: string; answer: string; sortOrder: number }; error?: string } {
+  const locale = str(fd, "locale");
+  if (!isLocale(locale)) return { error: t("actions.invalidLocale") };
+  const question = str(fd, "question");
+  if (!question) return { error: t("actions.questionMissing") };
+  if (question.length > 300) return { error: t("actions.questionMissing") };
+  const answer = typeof fd.get("answer") === "string" ? (fd.get("answer") as string).trim() : "";
+  if (!answer) return { error: t("actions.answerMissing") };
+  if (answer.length > 5000) return { error: t("actions.answerMissing") };
+  const sortOrder = intOrNull(str(fd, "sortOrder") || "0") ?? 0;
+  return { data: { locale, question, answer, sortOrder } };
+}
+
+export async function createFaq(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("pages");
+  const t = await getT("adminx");
+  const parsed = readFaqInput(fd, t);
+  if (!parsed.data) return fail(parsed.error ?? t("actions.invalidInput"));
+  await db.faqItem.create({ data: parsed.data });
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.faqAdded"));
+}
+
+export async function updateFaq(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("pages");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const current = await db.faqItem.findUnique({ where: { id }, select: { id: true } });
+  if (!current) return fail(t("actions.faqNotFound"));
+  const parsed = readFaqInput(fd, t);
+  if (!parsed.data) return fail(parsed.error ?? t("actions.invalidInput"));
+  await db.faqItem.update({ where: { id }, data: parsed.data });
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.faqSaved"));
+}
+
+export async function deleteFaq(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("pages");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const res = await db.faqItem.deleteMany({ where: { id } });
+  if (res.count === 0) return fail(t("actions.faqNotFound"));
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.faqDeleted"));
+}
+
+/* ───────────── Bewertungen ───────────── */
+
+export async function setReviewApproved(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("reviews");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const approved = str(fd, "approved") === "true";
+  const review = await db.review.findUnique({ where: { id }, select: { id: true } });
+  if (!review) return fail(t("actions.reviewNotFound"));
+  await db.review.update({ where: { id }, data: { approved } });
+  revalidateAdmin();
+  revalidateShop();
+  return done(approved ? t("actions.reviewApproved") : t("actions.reviewUnapproved"));
+}
+
+export async function deleteReview(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("reviews");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const res = await db.review.deleteMany({ where: { id } });
+  if (res.count === 0) return fail(t("actions.reviewNotFound"));
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.reviewDeleted"));
+}
+
+/* ───────────── Support-Tickets ───────────── */
+
+const TICKET_REPLY_MAX = 5000;
+
+export async function replyTicket(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const staff = await requirePermission("tickets");
+  const t = await getT("adminx");
+  const ticketId = str(fd, "ticketId");
+  const body = typeof fd.get("body") === "string" ? (fd.get("body") as string).trim() : "";
+  if (!body) return fail(t("actions.replyEmpty"));
+  if (body.length > TICKET_REPLY_MAX) return fail(t("actions.replyTooLong", { max: TICKET_REPLY_MAX }));
+  const ticket = await db.ticket.findUnique({ where: { id: ticketId }, select: { id: true } });
+  if (!ticket) return fail(t("actions.ticketNotFound"));
+  await db.$transaction([
+    db.ticketMessage.create({ data: { ticketId, authorId: staff.id, isStaff: true, body } }),
+    db.ticket.update({ where: { id: ticketId }, data: { status: "ANSWERED" } }),
+  ]);
+  revalidateAdmin();
+  revalidatePath("/account", "layout");
+  return done(t("actions.replySent"));
+}
+
+export async function setTicketStatus(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("tickets");
+  const t = await getT("adminx");
+  const id = str(fd, "ticketId");
+  const status = str(fd, "status");
+  if (status !== "OPEN" && status !== "CLOSED") return fail(t("actions.invalidInput"));
+  const ticket = await db.ticket.findUnique({ where: { id }, select: { id: true } });
+  if (!ticket) return fail(t("actions.ticketNotFound"));
+  await db.ticket.update({ where: { id }, data: { status } });
+  revalidateAdmin();
+  revalidatePath("/account", "layout");
+  return done(status === "CLOSED" ? t("actions.ticketClosed") : t("actions.ticketReopened"));
+}
+
+/* ───────────── Team & Rechte ───────────── */
+
+export async function setStaffAccess(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const role = str(fd, "role");
+  if (role !== "USER" && role !== "STAFF" && role !== "ADMIN") return fail(t("actions.invalidRole"));
+  if (id === admin.id) return fail(t("actions.cannotChangeSelf"));
+  const user = await db.user.findUnique({ where: { id }, select: { id: true } });
+  if (!user) return fail(t("actions.userNotFound"));
+
+  // Rechte nur für STAFF relevant; bei USER/ADMIN auf leeres Array setzen.
+  let permissions = "[]";
+  if (role === "STAFF") {
+    const chosen = fd.getAll("perm").map((v) => String(v)).filter((p): p is Permission => (PERMISSIONS as readonly string[]).includes(p));
+    permissions = serializePermissions(chosen);
+  }
+  await db.user.update({ where: { id }, data: { role, permissions } });
+  revalidateAdmin();
+  return done(t("actions.roleSaved"));
+}
+
+/* ───────────── Guthaben ───────────── */
+
+export async function adjustUserBalance(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("users");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const amountCents = parseSignedPriceToCents(str(fd, "amount"));
+  if (amountCents === null) return fail(t("actions.invalidAmount"));
+  if (amountCents === 0) return fail(t("actions.amountZero"));
+  const note = str(fd, "note").slice(0, 300) || null;
+  const user = await db.user.findUnique({ where: { id }, select: { id: true } });
+  if (!user) return fail(t("actions.userNotFound"));
+  await db.$transaction([
+    db.balanceTransaction.create({ data: { userId: id, amountCents, type: "ADMIN", note } }),
+    db.user.update({ where: { id }, data: { balanceCents: { increment: amountCents } } }),
+  ]);
+  revalidateAdmin();
+  revalidatePath("/account", "layout");
+  return done(t("actions.balanceAdjusted"));
 }

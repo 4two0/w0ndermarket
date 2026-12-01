@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseFeatures } from "@/lib/format";
 import { getFormat, getT } from "@/lib/i18n/server";
@@ -16,7 +16,7 @@ type Props = {
 };
 
 export default async function EditProduct({ params, searchParams }: Props) {
-  await requireAdmin();
+  await requirePermission("products");
   const [t, fmt] = await Promise.all([getT("admin"), getFormat()]);
   const id = safeDecode(params.id);
   const [product, cats, available] = await Promise.all([
@@ -65,6 +65,10 @@ export default async function EditProduct({ params, searchParams }: Props) {
             features: parseFeatures(product.features).join("\n"),
             active: product.active,
             sortOrder: product.sortOrder,
+            description: product.description ?? "",
+            deliveryNote: product.deliveryNote ?? "",
+            imageUrl: product.imageUrl,
+            deliveryFile: product.deliveryFile,
           }}
         />
       </section>

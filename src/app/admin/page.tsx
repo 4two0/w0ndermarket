@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getDurationLabel, getFormat, getIntlTag, getT } from "@/lib/i18n/server";
 import RevenueChart from "@/components/admin/RevenueChart";
@@ -10,7 +10,7 @@ import { compareDurations } from "@/lib/durations";
 const DAY = 24 * 3600 * 1000;
 
 export default async function AdminDashboard() {
-  await requireAdmin();
+  await requireStaff();
   const [t, fmt, durationLabel, intlTag] = await Promise.all([getT("admin"), getFormat(), getDurationLabel(), getIntlTag()]);
   const { eur: formatEUR, dateTime: formatDateTime } = fmt;
   const now = new Date();

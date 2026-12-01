@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getDurationLabel, getFormat, getT } from "@/lib/i18n/server";
 import ActiveToggle from "@/components/admin/ActiveToggle";
@@ -9,7 +9,7 @@ import { sortByDuration } from "@/lib/durations";
 type Props = { searchParams: Record<string, string | string[] | undefined> };
 
 export default async function AdminProducts({ searchParams }: Props) {
-  await requireAdmin();
+  await requirePermission("products");
   const [t, fmt, durationLabel] = await Promise.all([getT("admin"), getFormat(), getDurationLabel()]);
   const deleted = firstParam(searchParams.deleted) === "1";
 

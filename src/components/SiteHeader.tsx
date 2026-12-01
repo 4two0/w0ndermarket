@@ -17,10 +17,13 @@ interface SiteHeaderProps {
   cartCount?: number;
   /** Öffnet den Warenkorb. Fehlt die Funktion, führt der Button zurück zum Shop. */
   onCartClick?: () => void;
+  /** Discord-Einladungslink (aus den Einstellungen); leer/fehlend = kein Link. */
+  discordInvite?: string;
 }
 
-export default function SiteHeader({ user, cartCount = 0, onCartClick }: SiteHeaderProps) {
+export default function SiteHeader({ user, cartCount = 0, onCartClick, discordInvite }: SiteHeaderProps) {
   const t = useT();
+  const discord = discordInvite?.trim();
   const cartInner = (
     <>
       <span aria-hidden="true">🛒</span>
@@ -38,6 +41,14 @@ export default function SiteHeader({ user, cartCount = 0, onCartClick }: SiteHea
         </Link>
         <div className="spacer" />
         <nav className="site-nav" aria-label={t("shop.header.nav")}>
+          <Link className="navlink nav-faq" href="/faq">
+            {t("shop.header.faq")}
+          </Link>
+          {discord && (
+            <a className="navlink nav-discord" href={discord} target="_blank" rel="noopener noreferrer">
+              {t("shop.header.discord")}
+            </a>
+          )}
           {onCartClick ? (
             <button className="iconbtn cart-btn" onClick={onCartClick} aria-label={t("shop.header.openCart")}>
               {cartInner}

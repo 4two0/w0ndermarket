@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { stripe } from "@/lib/stripe";
+import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { fulfillCheckoutSession, findOrderByStripeSession, type FulfilledOrder } from "@/lib/fulfillment";
+import { applyPaidSideEffects } from "@/lib/post-purchase";
 import ClearCart from "@/components/ClearCart";
 import SiteHeader from "@/components/SiteHeader";
 import { getDurationLabel, getT } from "@/lib/i18n/server";
@@ -19,13 +21,15 @@ const linkStyle = { color: "var(--accent-2)", fontWeight: 600 } as const;
 export default async function SuccessPage({
   searchParams,
 }: {
-  searchParams: { session_id?: string };
+  searchParams: { session_id?: string; order?: string };
 }) {
   const sessionId = searchParams.session_id;
-  const [user, t, tc, durationLabel] = await Promise.all([
+  const orderParam = searchParams.order;
+  const [user, t, tc, tw, durationLabel] = await Promise.all([
     getCurrentUser(),
     getT("shop"),
     getT("common"),
+    getT("wallet"),
     getDurationLabel(),
   ]);
 
@@ -33,14 +37,43 @@ export default async function SuccessPage({
   let order: FulfilledOrder | null = null;
   let state: "ok" | "pending" | "error" = "error";
 
-  if (sessionId && stripe) {
+  if (orderParam && user) {
+    // Mit Guthaben vollständig bezahlte Bestellung (ohne Stripe-Session) – nur für den Eigentümer.
+    const dbOrder = await db.order.findFirst({
+      where: { id: orderParam, userId: user.id, status: "PAID" },
+      include: { items: { include: { key: true }, orderBy: { id: "asc" } } },
+    });
+    if (dbOrder) {
+      email = dbOrder.email;
+      order = {
+        id: dbOrder.id,
+        stripeSessionId: dbOrder.stripeSessionId,
+        userId: dbOrder.userId,
+        email: dbOrder.email,
+        totalCents: dbOrder.totalCents,
+        status: dbOrder.status,
+        createdAt: dbOrder.createdAt,
+        items: dbOrder.items.map((i) => ({
+          id: i.id,
+          productId: i.productId,
+          variantId: i.variantId,
+          duration: i.duration,
+          title: i.title,
+          unitCents: i.unitCents,
+          key: i.key?.value ?? null,
+        })),
+      };
+      state = "ok";
+    }
+  } else if (sessionId && stripe) {
     try {
       const session = await stripe.checkout.sessions.retrieve(sessionId);
       email = session.customer_details?.email || session.customer_email || "";
       if (session.payment_status === "paid") {
         // Idempotente Lieferung: Hat der Webhook schon geliefert, kommt dieselbe
-        // Bestellung zurück; sonst wird hier ausgeliefert.
+        // Bestellung zurück; sonst wird hier ausgeliefert. Nebeneffekte sind idempotent.
         order = (await findOrderByStripeSession(sessionId)) ?? (await fulfillCheckoutSession(session));
+        await applyPaidSideEffects(order, session.metadata);
         state = "ok";
       } else {
         state = "pending";
@@ -49,6 +82,17 @@ export default async function SuccessPage({
       console.error("[success] Fehler:", err);
       state = "error";
     }
+  }
+
+  // Lieferhinweise und Download-Dateien je Produkt (für die Anzeige der Keys).
+  const productInfo = new Map<string, { deliveryNote: string | null; deliveryFile: string | null }>();
+  if (order) {
+    const ids = Array.from(new Set(order.items.map((i) => i.productId)));
+    const products = await db.product.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, deliveryNote: true, deliveryFile: true },
+    });
+    for (const p of products) productInfo.set(p.id, { deliveryNote: p.deliveryNote, deliveryFile: p.deliveryFile });
   }
 
   const missingKeys = order ? order.items.filter((i) => !i.key).length : 0;
@@ -70,14 +114,29 @@ export default async function SuccessPage({
                 {email && mailConfigured ? t("success.sentTo", { email }) : t("success.ready")}
               </p>
               <div className="keybox">
-                {order.items.map((item) => (
-                  <div className="krow" key={item.id}>
-                    <div className="kt">
-                      {item.title} · <span className="kdur">{durationLabel(item.duration)}</span>
+                {order.items.map((item) => {
+                  const info = productInfo.get(item.productId);
+                  return (
+                    <div className="krow" key={item.id}>
+                      <div className="kt">
+                        {item.title} · <span className="kdur">{durationLabel(item.duration)}</span>
+                      </div>
+                      <code>{item.key ?? t("success.keyPending")}</code>
+                      {info?.deliveryNote && (
+                        <p style={{ color: "var(--muted)", fontSize: ".82rem", margin: "6px 0 0", whiteSpace: "pre-wrap" }}>
+                          {info.deliveryNote}
+                        </p>
+                      )}
+                      {info?.deliveryFile && user && (
+                        <p style={{ margin: "6px 0 0" }}>
+                          <a href={`/api/download/${encodeURIComponent(item.productId)}`} style={linkStyle}>
+                            {tw("delivery.downloadLabel")}
+                          </a>
+                        </p>
+                      )}
                     </div>
-                    <code>{item.key ?? t("success.keyPending")}</code>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               {missingKeys > 0 && (
                 <p style={{ color: "var(--warn)", fontSize: ".9rem" }}>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { sortByDuration } from "@/lib/durations";
 import { getDurationLabel, getT } from "@/lib/i18n/server";
@@ -7,7 +7,7 @@ import { getDurationLabel, getT } from "@/lib/i18n/server";
 const num = (chunks: string) => <span className="a-num">{chunks}</span>;
 
 export default async function AdminKeys() {
-  await requireAdmin();
+  await requirePermission("keys");
   const [t, durationLabel] = await Promise.all([getT("admin"), getDurationLabel()]);
   const [products, availGroups, deliveredGroups] = await Promise.all([
     db.product.findMany({

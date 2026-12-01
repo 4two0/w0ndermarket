@@ -4,8 +4,10 @@ import { redirect } from "next/navigation";
 import "@/styles/account.css";
 import { getCurrentUser } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
+import { isDiscordLoginEnabled } from "@/lib/discord";
 import AuthShell from "@/components/account/AuthShell";
 import LoginForm from "@/components/account/LoginForm";
+import DiscordLoginButton from "@/components/auth/DiscordLoginButton";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -23,13 +25,18 @@ function safeNext(raw: string | string[] | undefined): string {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: { next?: string | string[] };
+  searchParams: { next?: string | string[]; error?: string | string[] };
 }) {
   const next = safeNext(searchParams.next);
   const user = await getCurrentUser();
   if (user) redirect(next);
-  const t = await getT("auth");
+  const [t, tSocial, discordEnabled] = await Promise.all([
+    getT("auth"),
+    getT("social"),
+    isDiscordLoginEnabled(),
+  ]);
 
+  const hasError = (typeof searchParams.error === "string" ? searchParams.error : "") === "discord";
   const registerHref = next === "/account" ? "/register" : `/register?next=${encodeURIComponent(next)}`;
 
   return (
@@ -42,7 +49,16 @@ export default async function LoginPage({
         </>
       }
     >
+      {hasError && (
+        <p className="acc-alert acc-alert-error" role="alert">
+          {tSocial("discord.failed")}
+        </p>
+      )}
       <LoginForm next={next} />
+      <p style={{ marginTop: 12, textAlign: "center", fontSize: 14 }}>
+        <Link href="/forgot">{t("login.forgotPassword")}</Link>
+      </p>
+      {discordEnabled && <DiscordLoginButton />}
     </AuthShell>
   );
 }

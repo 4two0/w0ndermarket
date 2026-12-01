@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import ProductForm from "@/components/admin/ProductForm";
 import { variantFormValues } from "@/components/admin/utils";
 import { getT } from "@/lib/i18n/server";
 
 export default async function NewProduct() {
-  await requireAdmin();
+  await requirePermission("products");
   const [cats, maxSort, t] = await Promise.all([
     db.product.findMany({ distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } }),
     db.product.aggregate({ _max: { sortOrder: true } }),

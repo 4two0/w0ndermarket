@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getDurationLabel, getFormat, getT } from "@/lib/i18n/server";
 import { setOrderStatus } from "@/lib/admin-actions";
@@ -11,7 +11,7 @@ import { safeDecode } from "@/components/admin/utils";
 type Props = { params: { id: string } };
 
 export default async function OrderDetail({ params }: Props) {
-  await requireAdmin();
+  await requirePermission("orders");
   const [t, { eur: formatEUR, dateTime: formatDateTime }, durationLabel] = await Promise.all([
     getT("admin"),
     getFormat(),

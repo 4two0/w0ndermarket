@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { deleteKey } from "@/lib/admin-actions";
 import KeyBulkForm from "@/components/admin/KeyBulkForm";
@@ -14,7 +14,7 @@ const num = (chunks: string) => <span className="a-num">{chunks}</span>;
 type Props = { params: { productId: string } };
 
 export default async function ProductKeys({ params }: Props) {
-  await requireAdmin();
+  await requirePermission("keys");
   const [t, { dateTime: formatDateTime }, durationLabel] = await Promise.all([
     getT("admin"),
     getFormat(),

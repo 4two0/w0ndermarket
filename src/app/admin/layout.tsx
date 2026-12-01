@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
+import { parsePermissions } from "@/lib/permissions";
 import { getT } from "@/lib/i18n/server";
 import AdminNav from "@/components/admin/AdminNav";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -17,7 +18,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const [admin, t, tc] = await Promise.all([requireAdmin(), getT("admin"), getT("common")]);
+  const [admin, t, tc] = await Promise.all([requireStaff(), getT("admin"), getT("common")]);
+  const isAdmin = admin.role === "ADMIN";
+  const permissions = parsePermissions(admin.permissions);
   return (
     <div className="a-shell">
       <aside className="a-side">
@@ -26,7 +29,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <img src="/logo.png" alt={tc("brand.logoAlt")} />
           <span className="a-logo-tag">{t("layout.tag")}</span>
         </Link>
-        <AdminNav />
+        <AdminNav permissions={permissions} isAdmin={isAdmin} />
         <div className="a-side-user" title={admin.email}>
           <span className="a-side-user-label">{t("layout.signedInAs")}</span>
           <span className="a-side-user-mail">{admin.email}</span>

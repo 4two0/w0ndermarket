@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import { db } from "@/lib/db";
@@ -6,31 +7,44 @@ import { getCurrentUser } from "@/lib/auth";
 import { getAvailableKeyCountsByVariant } from "@/lib/products";
 import { durationLabelFor } from "@/lib/i18n";
 import { getLocale, getT } from "@/lib/i18n/server";
+import { formatEUR } from "@/lib/format";
 import { encodeCartMetadata, MAX_UNITS_PER_LINE } from "@/lib/cart-metadata";
+import { computePricing } from "@/lib/pricing";
+import { getBool, SETTING_KEYS } from "@/lib/settings";
+import { fulfillCheckoutSession } from "@/lib/fulfillment";
+import { applyPaidSideEffects } from "@/lib/post-purchase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Erstellt eine Stripe-Checkout-Session. Preise kommen IMMER aus der Datenbank
 // (Preis der gewählten Laufzeit-Variante), niemals aus Daten des Clients.
-// Produkte werden mit ihrem echten Namen und der Laufzeit übergeben.
-// Fehlermeldungen und Laufzeit-Bezeichnungen der Stripe-Positionen kommen in der Sprache
-// des Käufers; die Sprache wird zusätzlich in den Session-Metadaten (locale) gespeichert,
-// damit die Liefer-E-Mail sie verwenden kann.
+// Optional: Gutscheincode (couponCode) und Guthaben (useBalance) – beide werden
+// ausschließlich serverseitig geprüft und auf die Summe angewendet (siehe lib/pricing.ts).
+// Deckt das Guthaben die Bestellung komplett (Gesamtbetrag 0), wird ohne Stripe direkt
+// ausgeliefert. Alle Beträge wandern zusätzlich in die Session-Metadaten, damit der Webhook
+// Guthaben belasten, den Gutschein hochzählen und die Bestellung sauber verbuchen kann.
 export async function POST(req: NextRequest) {
-  const [locale, t] = await Promise.all([getLocale(), getT("shop")]);
+  const [locale, t, tw] = await Promise.all([getLocale(), getT("shop"), getT("wallet")]);
   const durationLabel = (code: string) => durationLabelFor(locale, code);
 
-  if (!stripe) {
-    return NextResponse.json({ error: t("checkout.notConfigured") }, { status: 503 });
-  }
-
   let rawItems: unknown[];
+  let couponCodeInput = "";
+  let useBalance = false;
   try {
     const body = await req.json();
     rawItems = Array.isArray(body?.items) ? body.items : [];
+    couponCodeInput = typeof body?.couponCode === "string" ? body.couponCode : "";
+    useBalance = body?.useBalance === true;
   } catch {
     return NextResponse.json({ error: t("checkout.invalidRequest") }, { status: 400 });
+  }
+
+  const user = await getCurrentUser();
+
+  // Gast-Checkout respektieren: ist er deaktiviert, muss man sich anmelden.
+  if (!user && !(await getBool(SETTING_KEYS.guestCheckout))) {
+    return NextResponse.json({ error: tw("checkout.loginRequired") }, { status: 401 });
   }
 
   // Gleiche Varianten zusammenfassen, Mengen validieren. Jede Zeile = (productId, variantId).
@@ -61,6 +75,7 @@ export async function POST(req: NextRequest) {
 
   const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
   const cart: { productId: string; variantId: string; quantity: number }[] = [];
+  const pricingLines: { variantId: string; unitCents: number; quantity: number }[] = [];
 
   for (const [variantId, { productId, qty }] of wanted) {
     const variant = byId.get(variantId);
@@ -102,22 +117,86 @@ export async function POST(req: NextRequest) {
       },
     });
     cart.push({ productId: variant.productId, variantId: variant.id, quantity: qty });
+    pricingLines.push({ variantId: variant.id, unitCents: variant.priceCents, quantity: qty });
   }
 
-  const user = await getCurrentUser();
-  const base = process.env.NEXT_PUBLIC_BASE_URL || req.nextUrl.origin;
+  // Preisaufstellung: Gutschein → Stufe → Guthaben (einzige Quelle der Wahrheit).
+  const pricing = await computePricing({
+    lineItems: pricingLines,
+    userId: user?.id ?? null,
+    couponCode: couponCodeInput,
+    useBalance: useBalance && !!user,
+  });
 
+  // Ungültiger Gutschein → klare Meldung statt stillem Verwerfen.
+  if (couponCodeInput.trim() && pricing.couponError) {
+    const msg = tw(`coupon.errors.${pricing.couponError}`, {
+      min: formatEUR(pricing.couponMinOrderCents, locale),
+    });
+    return NextResponse.json({ error: msg }, { status: 400 });
+  }
+
+  // Metadaten für Lieferung und Webhook-Nebeneffekte.
   const metadata: Record<string, string> = encodeCartMetadata(cart);
   if (user) metadata.userId = user.id;
   metadata.locale = locale;
+  metadata.subtotalCents = String(pricing.subtotalCents);
+  metadata.discountCents = String(pricing.couponDiscountCents);
+  metadata.tierDiscountCents = String(pricing.tierDiscountCents);
+  metadata.balanceUsedCents = String(pricing.balanceUsedCents);
+  if (pricing.couponCode) metadata.couponCode = pricing.couponCode;
+
+  // Deckt das Guthaben (bzw. ein 100 %-Rabatt) alles ab: ohne Stripe direkt ausliefern.
+  if (pricing.totalCents === 0) {
+    if (!user) {
+      // Ohne Konto fehlt uns eine verlässliche E-Mail für die 0-€-Bestellung.
+      return NextResponse.json({ error: tw("checkout.loginRequired") }, { status: 401 });
+    }
+    try {
+      const syntheticId = `bal_${Date.now().toString(36)}_${randomUUID()}`;
+      const syntheticSession = {
+        id: syntheticId,
+        customer_email: user.email,
+        customer_details: { email: user.email },
+        amount_total: 0,
+        metadata,
+      } as unknown as Stripe.Checkout.Session;
+      const order = await fulfillCheckoutSession(syntheticSession);
+      await applyPaidSideEffects(order, metadata);
+      return NextResponse.json({ url: `/success?order=${encodeURIComponent(order.id)}` });
+    } catch (err) {
+      console.error("[checkout] 0-€-Lieferung fehlgeschlagen:", err);
+      return NextResponse.json({ error: t("checkout.failed") }, { status: 500 });
+    }
+  }
+
+  // Ab hier ist eine echte Zahlung nötig – Stripe muss konfiguriert sein.
+  if (!stripe) {
+    return NextResponse.json({ error: t("checkout.notConfigured") }, { status: 503 });
+  }
+
+  const base = process.env.NEXT_PUBLIC_BASE_URL || req.nextUrl.origin;
+  const reductionCents = pricing.subtotalCents - pricing.totalCents; // Gutschein + Stufe + Guthaben
 
   try {
+    // Gutschein/Stufe/Guthaben als ein einmaliger Stripe-Rabatt (amount_off) abbilden, damit die
+    // Positionen (für die Lieferung) erhalten bleiben und der tatsächlich belastete Betrag stimmt.
+    let discounts: Stripe.Checkout.SessionCreateParams.Discount[] | undefined;
+    if (reductionCents > 0) {
+      const coupon = await stripe.coupons.create({
+        amount_off: reductionCents,
+        currency: "eur",
+        duration: "once",
+        name: "w0nder.Market Rabatt",
+      });
+      discounts = [{ coupon: coupon.id }];
+    }
+
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       line_items: lineItems,
-      // productId + variantId + Menge (und ggf. userId) in den Metadaten, damit die Lieferung
-      // weiß, aus welchem Laufzeit-Pool Keys auszuliefern sind und wem die Bestellung gehört.
       metadata,
+      ...(discounts ? { discounts } : {}),
       ...(user ? { customer_email: user.email } : {}),
       customer_creation: "always",
       locale,

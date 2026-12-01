@@ -9,6 +9,7 @@ const de = {
     registerLink: "Jetzt registrieren",
     submit: "Anmelden",
     pending: "Anmelden …",
+    forgotPassword: "Passwort vergessen?",
   },
   register: {
     metaTitle: "Registrieren",
@@ -51,6 +52,7 @@ const en: typeof de = {
     registerLink: "Sign up now",
     submit: "Log in",
     pending: "Logging in …",
+    forgotPassword: "Forgot password?",
   },
   register: {
     metaTitle: "Sign up",
@@ -93,6 +95,7 @@ const fr: typeof de = {
     registerLink: "Inscrivez-vous",
     submit: "Se connecter",
     pending: "Connexion …",
+    forgotPassword: "Mot de passe oublié ?",
   },
   register: {
     metaTitle: "Inscription",

@@ -31,10 +31,33 @@ export interface Product {
   color: string;
   badge: string | null;
   features: string[];
+  /** Produktbild (z. B. /api/files/<datei>) oder null → Karte zeigt Farbverlauf + Kürzel. */
+  imageUrl: string | null;
   /** Nur aktive Varianten, nach Laufzeit sortiert. */
   variants: ProductVariantView[];
   /** Niedrigster Preis aller aktiven Varianten ("ab"-Preis). */
   fromPriceCents: number;
+  /** Anlagezeitpunkt (ms seit Epoch) – für Sortierung "Neueste zuerst" im Shop. */
+  createdAtMs: number;
+}
+
+/** Eine freigegebene Bewertung in serialisierbarer Form (Produktseite). */
+export interface ReviewView {
+  id: string;
+  rating: number;
+  text: string;
+  createdAtMs: number;
+  /** Anzeigename des Käufers (Vorname/Name), sonst null → Client zeigt Platzhalter. */
+  author: string | null;
+}
+
+/** Vollständiges Produkt für die Produktseite (inkl. Beschreibung, Bild, Bewertungen). */
+export interface ProductDetail extends Product {
+  description: string | null;
+  imageUrl: string | null;
+  reviews: ReviewView[];
+  /** Durchschnittsbewertung (1 Nachkommastelle) oder null, wenn keine Bewertungen. */
+  ratingAverage: number | null;
 }
 
 /** Anzahl noch nicht vergebener Keys pro Varianten-ID (fehlende IDs = 0). */
@@ -80,9 +103,66 @@ export async function getActiveProducts(): Promise<Product[]> {
       color: p.color,
       badge: p.badge,
       features: parseFeatures(p.features),
+      imageUrl: p.imageUrl,
       variants,
       fromPriceCents: Math.min(...variants.map((v) => v.priceCents)),
+      createdAtMs: p.createdAt.getTime(),
     });
   }
   return products;
+}
+
+/**
+ * Ein einzelnes aktives Produkt mit aktiven Varianten, Bestand, Beschreibung, Bild und
+ * freigegebenen Bewertungen. Gibt null zurück, wenn das Produkt fehlt, inaktiv ist oder
+ * keine aktive Variante hat.
+ */
+export async function getProductById(id: string): Promise<ProductDetail | null> {
+  const p = await db.product.findFirst({
+    where: { id, active: true },
+    include: {
+      variants: { where: { active: true } },
+      reviews: {
+        where: { approved: true },
+        orderBy: { createdAt: "desc" },
+        include: { user: { select: { name: true } } },
+      },
+    },
+  });
+  if (!p || p.variants.length === 0) return null;
+
+  const stock = await getAvailableKeyCountsByVariant(p.variants.map((v) => v.id));
+  const variants = sortByDuration(p.variants).map((v) => ({
+    id: v.id,
+    duration: v.duration,
+    priceCents: v.priceCents,
+    stock: stock[v.id] ?? 0,
+  }));
+
+  const reviews: ReviewView[] = p.reviews.map((r) => ({
+    id: r.id,
+    rating: r.rating,
+    text: r.text,
+    createdAtMs: r.createdAt.getTime(),
+    author: r.user?.name?.trim() || null,
+  }));
+  const ratingAverage =
+    reviews.length > 0 ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10 : null;
+
+  return {
+    id: p.id,
+    cat: p.category,
+    title: p.title,
+    sub: p.subtitle,
+    color: p.color,
+    badge: p.badge,
+    features: parseFeatures(p.features),
+    variants,
+    fromPriceCents: Math.min(...variants.map((v) => v.priceCents)),
+    createdAtMs: p.createdAt.getTime(),
+    description: p.description,
+    imageUrl: p.imageUrl,
+    reviews,
+    ratingAverage,
+  };
 }

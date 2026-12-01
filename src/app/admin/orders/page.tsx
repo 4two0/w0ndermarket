@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getFormat, getT } from "@/lib/i18n/server";
 import Pagination from "@/components/admin/Pagination";
@@ -14,7 +14,7 @@ const num = (chunks: string) => <span className="a-num">{chunks}</span>;
 type Props = { searchParams: Record<string, string | string[] | undefined> };
 
 export default async function AdminOrders({ searchParams }: Props) {
-  await requireAdmin();
+  await requirePermission("orders");
   const [t, tc, fmt] = await Promise.all([getT("admin"), getT("common"), getFormat()]);
   const q = firstParam(searchParams.q).trim().slice(0, 200);
   const statusRaw = firstParam(searchParams.status);

@@ -3,9 +3,6 @@ import type Stripe from "stripe";
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { stripe } from "./stripe";
-import { formatEUR } from "./format";
-import { DEFAULT_LOCALE, isLocale, type Locale } from "./i18n/config";
-import { durationLabelFor, translatorFor } from "./i18n";
 import { decodeCartMetadata, type CartMetaEntry } from "./cart-metadata";
 
 // Lieferung bezahlter Stripe-Checkout-Sessions über Prisma (SQLite).
@@ -241,10 +238,8 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
   console.log(
     `[fulfillment] Bestellung ${result.id} (Session ${session.id}) angelegt: ${result.items.length} Einheit(en), ${result.items.filter((i) => i.key).length} Key(s) ausgeliefert.`
   );
-  // Mail in der Sprache, die der Käufer beim Checkout gewählt hatte (sonst Deutsch).
-  const metaLocale = session.metadata?.locale;
-  const locale: Locale = isLocale(metaLocale) ? metaLocale : DEFAULT_LOCALE;
-  await sendDeliveryEmail(result, locale);
+  // Keine Mail hier: die (markengestaltete, lokalisierte) Liefermail verschickt
+  // applyPaidSideEffects() in src/lib/post-purchase.ts – genau einmal pro Bestellung.
   return result;
 }
 
@@ -255,48 +250,4 @@ export async function markOrderRefunded(stripeSessionId: string): Promise<boolea
     data: { status: "REFUNDED" },
   });
   return res.count > 0;
-}
-
-/**
- * Versendet die Lieferung per SMTP, falls konfiguriert. Ohne SMTP-Konfiguration
- * wird die Lieferung nur geloggt (die Keys sind trotzdem auf der Erfolgsseite und
- * im Kundenkonto sichtbar). Nodemailer wird dynamisch geladen, damit das Projekt
- * ohne das Paket baut.
- */
-async function sendDeliveryEmail(order: FulfilledOrder, locale: Locale): Promise<void> {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
-  if (!SMTP_HOST || !order.email) {
-    console.log(
-      `[fulfillment] SMTP nicht konfiguriert – keine Mail an ${order.email || "(ohne E-Mail)"} für Bestellung ${order.id}.`
-    );
-    return;
-  }
-  try {
-    // Optionales Paket (erst nach `npm i nodemailer` vorhanden). Modulname als Variable +
-    // webpackIgnore, damit der Build nicht versucht, das Paket aufzulösen.
-    const moduleName = "nodemailer";
-    const mod = await import(/* webpackIgnore: true */ moduleName);
-    const nodemailer = mod.default ?? mod;
-    const transport = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: Number(SMTP_PORT || 587),
-      secure: Number(SMTP_PORT) === 465,
-      auth: SMTP_USER ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
-    });
-    const t = translatorFor(locale, "shop");
-    const body = order.items
-      .map((i) => `${i.title} · ${durationLabelFor(locale, i.duration)}: ${i.key ?? t("mail.keyPending")}`)
-      .join("\n");
-    await transport.sendMail({
-      from: SMTP_FROM || "shop@w0nder.eu",
-      to: order.email,
-      subject: t("mail.subject"),
-      text:
-        `${t("mail.thanks")}\n\n${body}\n\n${t("mail.total", { total: formatEUR(order.totalCents, locale) })}\n\n` +
-        `${t("mail.tip")}\n${t("mail.questions")}`,
-    });
-    console.log(`[fulfillment] Lieferung per Mail an ${order.email} gesendet.`);
-  } catch (err) {
-    console.error("[fulfillment] Mailversand fehlgeschlagen:", err);
-  }
 }
