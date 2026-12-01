@@ -11,35 +11,66 @@ datasource db {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  name          String?
-  passwordHash  String
-  role          String    @default("USER") // "USER" | "ADMIN"
+  id                String                @id @default(cuid())
+  email             String                @unique
+  name              String?
+  // Leer bei reinen Discord-Konten (Login nur über Discord, bis ein Passwort gesetzt wird).
+  passwordHash      String?
+  role              String                @default("USER") // "USER" | "STAFF" | "ADMIN"
+  // Nur für STAFF: JSON-Array von Berechtigungen, siehe src/lib/permissions.ts.
+  permissions       String                @default("[]")
+  emailVerifiedAt   DateTime?
+  // Discord-Verknüpfung (Login mit Discord / Verifizierung).
+  discordId         String?               @unique
+  discordUsername   String?
+  discordAvatar     String?
+  discordVerifiedAt DateTime?
   // Wird beim ersten bezahlten Kauf gesetzt: ab dann ist der User "Customer".
-  customerSince DateTime?
-  banned        Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  orders        Order[]
+  customerSince     DateTime?
+  banned            Boolean               @default(false)
+  // Guthaben in Cent (Summe der BalanceTransactions, hier als Kontostand gespiegelt).
+  balanceCents      Int                   @default(0)
+  // Empfehlungsprogramm
+  referralCode      String?               @unique
+  referredById      String?
+  referredBy        User?                 @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals         User[]                @relation("Referrals")
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  orders            Order[]
+  reviews           Review[]
+  balanceTx         BalanceTransaction[]
+  tickets           Ticket[]
+  ticketMessages    TicketMessage[]
+  tokens            AuthToken[]
+  restockSubs       RestockSubscription[]
 }
 
 model Product {
-  id         String           @id // sprechende ID, z. B. "mc-full"
-  category   String // "Gaming-Accounts" | "Mod-Menüs" | frei erweiterbar
-  title      String
-  subtitle   String
-  color      String           @default("#3b82f6")
-  badge      String?
-  features   String           @default("[]") // JSON-Array von Strings
-  active     Boolean          @default(true)
-  sortOrder  Int              @default(0)
-  createdAt  DateTime         @default(now())
-  updatedAt  DateTime         @updatedAt
+  id           String                @id // sprechende ID, z. B. "mc-full"
+  category     String // "Gaming-Accounts" | "Mod-Menüs" | frei erweiterbar
+  title        String
+  subtitle     String
+  color        String                @default("#3b82f6")
+  badge        String?
+  features     String                @default("[]") // JSON-Array von Strings
+  // Produktbild (URL, z. B. /api/files/<datei> aus dem Admin-Upload) und längere Beschreibung.
+  imageUrl     String?
+  description  String?
+  // Wird Käufern nach dem Kauf angezeigt und mitgeschickt (Anleitung, Hinweise).
+  deliveryNote String?
+  // Optionale Datei zum Download nach dem Kauf (privater Upload, nur für Käufer).
+  deliveryFile String?
+  active       Boolean               @default(true)
+  sortOrder    Int                   @default(0)
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
   // Preise stehen ausschließlich an den Varianten (Laufzeiten), siehe ProductVariant.
-  variants   ProductVariant[]
-  keys       LicenseKey[]
-  orderItems OrderItem[]
+  variants     ProductVariant[]
+  keys         LicenseKey[]
+  orderItems   OrderItem[]
+  reviews      Review[]
+  restockSubs  RestockSubscription[]
 }
 
 // Eine Laufzeit eines Produkts mit eigenem Preis und eigenem Key-Pool.
@@ -76,15 +107,23 @@ model LicenseKey {
 }
 
 model Order {
-  id              String      @id @default(cuid())
-  stripeSessionId String      @unique
-  userId          String?
-  user            User?       @relation(fields: [userId], references: [id])
-  email           String
-  totalCents      Int
-  status          String      @default("PAID") // "PAID" | "REFUNDED"
-  createdAt       DateTime    @default(now())
-  items           OrderItem[]
+  id                String      @id @default(cuid())
+  stripeSessionId   String      @unique
+  userId            String?
+  user              User?       @relation(fields: [userId], references: [id])
+  email             String
+  totalCents        Int
+  status            String      @default("PAID") // "PAID" | "REFUNDED"
+  // Rabatte: Gutschein, Customer-Stufe, eingesetztes Guthaben (alles in Cent).
+  couponCode        String?
+  discountCents     Int         @default(0)
+  tierDiscountCents Int         @default(0)
+  balanceUsedCents  Int         @default(0)
+  // Sprache des Käufers (für Mails).
+  locale            String      @default("de")
+  createdAt         DateTime    @default(now())
+  items             OrderItem[]
+  tickets           Ticket[]
 }
 
 // Eine Einheit pro Zeile (Menge 3 = 3 Zeilen), damit jede Zeile genau einen Key bekommt.
@@ -101,4 +140,134 @@ model OrderItem {
   duration  String          @default("LIFETIME")
   unitCents Int
   key       LicenseKey?
+  review    Review?
+}
+
+// Bewertung – nur durch echte Käufer (eine pro gekaufter Einheit), Freigabe im Admin.
+model Review {
+  id          String    @id @default(cuid())
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderItemId String    @unique
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  rating      Int // 1–5
+  text        String    @default("")
+  approved    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  @@index([productId, approved])
+}
+
+model Coupon {
+  id             String    @id @default(cuid())
+  code           String    @unique // immer in Großbuchstaben gespeichert
+  percentOff     Int? // 1–100
+  amountOffCents Int?
+  minOrderCents  Int       @default(0)
+  maxUses        Int?
+  usedCount      Int       @default(0)
+  validUntil     DateTime?
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+}
+
+// Guthaben-Buchungen: TOPUP (Aufladung), PURCHASE (Kauf, negativ), REFERRAL (Prämie),
+// ADMIN (manuelle Korrektur), REFUND (Rückbuchung).
+model BalanceTransaction {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountCents     Int
+  type            String
+  orderId         String?
+  stripeSessionId String?  @unique
+  note            String?
+  createdAt       DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model RestockSubscription {
+  id         String    @id @default(cuid())
+  email      String
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  productId  String
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId  String?
+  locale     String    @default("de")
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([productId, notifiedAt])
+}
+
+model Ticket {
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId   String?
+  order     Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  subject   String
+  status    String          @default("OPEN") // "OPEN" | "ANSWERED" | "CLOSED"
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  messages  TicketMessage[]
+
+  @@index([userId, status])
+}
+
+model TicketMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  isStaff   Boolean  @default(false)
+  body      String
+  createdAt DateTime @default(now())
+}
+
+// E-Mail-Bestätigung und Passwort-Reset. Gespeichert wird nur der SHA-256-Hash des Tokens.
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String // "VERIFY_EMAIL" | "RESET_PASSWORD"
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+// Freie Einstellungen (Banner, Discord-Links, Stufen, Referral-Prämie …), siehe src/lib/settings.ts.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// Rechtstexte und Infoseiten pro Sprache (Impressum, Datenschutz, AGB, Widerruf).
+model Page {
+  id        String   @id @default(cuid())
+  slug      String // "impressum" | "datenschutz" | "agb" | "widerruf"
+  locale    String
+  title     String
+  content   String // Markdown-ähnlicher Klartext
+  updatedAt DateTime @updatedAt
+
+  @@unique([slug, locale])
+}
+
+model FaqItem {
+  id        String   @id @default(cuid())
+  locale    String
+  question  String
+  answer    String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([locale, sortOrder])
 }

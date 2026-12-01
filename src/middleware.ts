@@ -12,7 +12,7 @@ export async function middleware(req: NextRequest) {
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
 
   if (pathname.startsWith("/api/admin")) {
-    if (!session || session.role !== "ADMIN") {
+    if (!session || (session.role !== "ADMIN" && session.role !== "STAFF")) {
       const locale = resolveLocale(req.cookies.get(LOCALE_COOKIE)?.value, req.headers.get("accept-language"));
       return NextResponse.json({ error: translatorFor(locale, "common")("errors.forbidden") }, { status: 403 });
     }
@@ -26,7 +26,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (pathname.startsWith("/admin") && session.role !== "ADMIN") {
+  if (pathname.startsWith("/admin") && session.role !== "ADMIN" && session.role !== "STAFF") {
     const url = req.nextUrl.clone();
     url.pathname = "/account";
     url.search = "";

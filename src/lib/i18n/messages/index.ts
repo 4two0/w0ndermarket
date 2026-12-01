@@ -7,6 +7,11 @@ import shop from "./shop";
 import auth from "./auth";
 import account from "./account";
 import admin from "./admin";
+import home from "./home";
+import social from "./social";
+import wallet from "./wallet";
+import support from "./support";
+import adminx from "./adminx";
 
 export type Messages = {
   common: typeof common.de;
@@ -14,6 +19,11 @@ export type Messages = {
   auth: typeof auth.de;
   account: typeof account.de;
   admin: typeof admin.de;
+  home: typeof home.de;
+  social: typeof social.de;
+  wallet: typeof wallet.de;
+  support: typeof support.de;
+  adminx: typeof adminx.de;
 };
 
 export type Namespace = keyof Messages;
@@ -25,6 +35,11 @@ function build(locale: Locale): Messages {
     auth: auth[locale],
     account: account[locale],
     admin: admin[locale],
+    home: home[locale],
+    social: social[locale],
+    wallet: wallet[locale],
+    support: support[locale],
+    adminx: adminx[locale],
   };
 }
 

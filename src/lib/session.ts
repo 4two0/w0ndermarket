@@ -5,10 +5,16 @@ import { SignJWT, jwtVerify } from "jose";
 export const SESSION_COOKIE = "wm_session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 Tage
 
+export type Role = "USER" | "STAFF" | "ADMIN";
+
 export interface SessionPayload {
   sub: string; // User-ID
-  role: "USER" | "ADMIN";
+  role: Role;
   email: string;
+}
+
+function normalizeRole(value: unknown): Role {
+  return value === "ADMIN" ? "ADMIN" : value === "STAFF" ? "STAFF" : "USER";
 }
 
 function secretKey(): Uint8Array {
@@ -33,8 +39,7 @@ export async function verifySession(token: string | undefined): Promise<SessionP
   try {
     const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
     if (!payload.sub) return null;
-    const role = payload.role === "ADMIN" ? "ADMIN" : "USER";
-    return { sub: payload.sub, role, email: String(payload.email ?? "") };
+    return { sub: payload.sub, role: normalizeRole(payload.role), email: String(payload.email ?? "") };
   } catch {
     return null;
   }

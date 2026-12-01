@@ -103,6 +103,10 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
     return { error: t("errors.invalidCredentials") };
   }
 
+  // [DISCORD] Reine Discord-Konten haben (noch) kein Passwort → kein Passwort-Login möglich.
+  if (!user.passwordHash) {
+    return { error: t("errors.invalidCredentials") };
+  }
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) {
     return { error: t("errors.invalidCredentials") };
@@ -197,7 +201,7 @@ export async function changePasswordAction(_prev: FormState, formData: FormData)
   if (!current) {
     return { error: t("messages.currentMissing") };
   }
-  if (!(await verifyPassword(current, user.passwordHash))) {
+  if (!user.passwordHash || !(await verifyPassword(current, user.passwordHash))) {
     return { error: t("messages.currentWrong") };
   }
   if (password.length < MIN_PASSWORD) {

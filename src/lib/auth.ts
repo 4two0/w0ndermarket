@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { User } from "@prisma/client";
 import { db } from "./db";
-import { SESSION_COOKIE, SESSION_MAX_AGE, signSession, verifySession } from "./session";
+import { SESSION_COOKIE, SESSION_MAX_AGE, signSession, verifySession, type Role } from "./session";
+import { roleHasPermission, type Permission } from "./permissions";
 
 // Server-seitige Auth-Helfer für Server Components, Server Actions und Route Handler.
 
@@ -22,12 +23,12 @@ export function isBootstrapAdmin(email: string): boolean {
   return !!admin && admin === email.trim().toLowerCase();
 }
 
+function toRole(role: string): Role {
+  return role === "ADMIN" ? "ADMIN" : role === "STAFF" ? "STAFF" : "USER";
+}
+
 export async function startSession(user: Pick<User, "id" | "role" | "email">): Promise<void> {
-  const token = await signSession({
-    sub: user.id,
-    role: user.role === "ADMIN" ? "ADMIN" : "USER",
-    email: user.email,
-  });
+  const token = await signSession({ sub: user.id, role: toRole(user.role), email: user.email });
   cookies().set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -56,6 +57,15 @@ export async function requireUser(nextPath = "/account"): Promise<User> {
   return user;
 }
 
+/** Zugang zum Admin-Bereich: ADMIN oder STAFF (einzelne Rechte prüft requirePermission). */
+export async function requireStaff(): Promise<User> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login?next=/admin");
+  if (user.role !== "ADMIN" && user.role !== "STAFF") redirect("/account");
+  return user;
+}
+
+/** Nur echte Admins (z. B. für Rollen-/Rechtevergabe). */
 export async function requireAdmin(): Promise<User> {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/admin");
@@ -63,8 +73,27 @@ export async function requireAdmin(): Promise<User> {
   return user;
 }
 
+export function hasPermission(user: Pick<User, "role" | "permissions">, perm: Permission): boolean {
+  return roleHasPermission(user.role, user.permissions, perm);
+}
+
+/** Für Admin-Seiten: verlangt Staff-Zugang UND eine konkrete Permission. */
+export async function requirePermission(perm: Permission): Promise<User> {
+  const user = await requireStaff();
+  if (!hasPermission(user, perm)) redirect("/admin");
+  return user;
+}
+
 /** Für Route Handler: null statt Redirect, damit die Route 401/403 antworten kann. */
 export async function getAdminOrNull(): Promise<User | null> {
   const user = await getCurrentUser();
   return user && user.role === "ADMIN" ? user : null;
+}
+
+/** Für Route Handler: Staff mit optional geforderter Permission, sonst null. */
+export async function getStaffOrNull(perm?: Permission): Promise<User | null> {
+  const user = await getCurrentUser();
+  if (!user || (user.role !== "ADMIN" && user.role !== "STAFF")) return null;
+  if (perm && !hasPermission(user, perm)) return null;
+  return user;
 }
