@@ -245,6 +245,39 @@ Bestellung trotzdem angelegt, der fehlende Key im Server-Log deutlich markiert
 
 ## Deployment auf deinem Rootserver (w0nder.eu)
 
+### Schnell-Deploy mit dem Upload-Skript (empfohlen)
+
+Zwei Skripte unter `scripts/` erledigen Einrichtung und Upload:
+
+**Einmalig auf dem Server** (Debian/Ubuntu, als root; der DNS-A-Record von w0nder.eu muss schon auf den Server zeigen):
+
+```bash
+scp scripts/server-setup.sh root@w0nder.eu:/root/
+ssh root@w0nder.eu "bash /root/server-setup.sh w0nder.eu deine@mail.de"
+```
+
+Das installiert Node.js 20, pm2, nginx und ein kostenloses HTTPS-Zertifikat. Danach auf dem
+Server die Datei `/var/www/w0nder-market/.env` anlegen (Inhalt wie `.env.example`, mit Live-Werten).
+
+**Bei dir lokal, einmalig:** `cp scripts/deploy.env.example scripts/deploy.env` und Host/Benutzer eintragen.
+Am besten mit SSH-Schlüssel statt Passwort (`ssh-copy-id root@w0nder.eu`).
+
+**Jedes Update hochladen:**
+
+```bash
+bash scripts/deploy.sh
+```
+
+Das Skript lädt den Code per SSH hoch, sichert vorher die Datenbank nach `backups/`
+(die letzten 10 bleiben), führt `npm ci`, `prisma db push` und `npm run build` aus und startet
+den Shop mit pm2 neu. `.env`, Datenbank, `node_modules` und `.git` werden nie hochgeladen.
+Beim allerersten Deploy danach einmal auf dem Server `cd /var/www/w0nder-market && npm run db:seed`
+ausführen, damit dein Admin-Konto angelegt wird.
+
+Unter Windows das Skript in **Git Bash** oder **WSL** ausführen (beide bringen `ssh` und `tar` mit).
+
+### Manuelle Einrichtung
+
 Annahme: Linux-Rootserver mit Root-Zugang. Node 20+ erforderlich. Die App läuft als
 **ein** Prozess (SQLite) – pm2 also nicht im Cluster-Modus starten.
 

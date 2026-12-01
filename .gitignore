@@ -11,3 +11,6 @@ prisma/data/
 *.db
 *.db-journal
 tsconfig.tsbuildinfo
+scripts/deploy.env
+
+backups/
