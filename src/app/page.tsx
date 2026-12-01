@@ -64,16 +64,63 @@ export default async function Home() {
     { icon: "shield", title: t("hero.badges.keys"), hint: t("hero.badges.keysHint") },
   ];
 
+  // Dekorative Partikel (Funken) im Hero – deterministisch, damit kein Hydration-Mismatch
+  // entsteht. Reine Deko (aria-hidden), rein CSS-animiert → GPU-schonend.
+  const sparks = [
+    { l: 6, d: 0, dur: 15, s: 2, x: 14 },
+    { l: 14, d: 4, dur: 19, s: 3, x: -18 },
+    { l: 22, d: 8, dur: 13, s: 2, x: 10 },
+    { l: 31, d: 2, dur: 21, s: 2, x: -8 },
+    { l: 39, d: 11, dur: 16, s: 3, x: 20 },
+    { l: 47, d: 6, dur: 24, s: 2, x: -14 },
+    { l: 54, d: 1, dur: 14, s: 2, x: 12 },
+    { l: 61, d: 9, dur: 18, s: 3, x: -22 },
+    { l: 68, d: 5, dur: 22, s: 2, x: 8 },
+    { l: 75, d: 13, dur: 15, s: 2, x: -10 },
+    { l: 82, d: 3, dur: 20, s: 3, x: 18 },
+    { l: 89, d: 7, dur: 17, s: 2, x: -16 },
+    { l: 95, d: 10, dur: 23, s: 2, x: 6 },
+    { l: 10, d: 12, dur: 26, s: 2, x: -12 },
+    { l: 44, d: 14, dur: 25, s: 3, x: 16 },
+    { l: 78, d: 2, dur: 27, s: 2, x: -6 },
+  ];
+
   const hero = (
     <section className="hero" id="start">
-      {/* Lebendiger Hintergrund: Markenblau-Glow, dezentes Raster, Rauschen (GPU-schonend). */}
+      {/* [PROTECTION-irrelevant] Lebendiger, auffälliger Hintergrund: rotierender Lichtstrahl,
+          Markenblau-/Chrome-Glows, dezentes Raster, wandernder Lichtschein, aufsteigende Funken
+          und feines Rauschen. Komplett CSS-animiert und GPU-schonend; respektiert
+          prefers-reduced-motion. */}
       <div className="hero-bg" aria-hidden="true">
+        <span className="hero-beam" />
         <span className="hero-glow g1" />
         <span className="hero-glow g2" />
+        <span className="hero-glow g3" />
         <span className="hero-grid" />
+        <span className="hero-scan" />
+        <span className="hero-sparks">
+          {sparks.map((p, i) => (
+            <i
+              key={i}
+              style={{
+                left: `${p.l}%`,
+                width: `${p.s}px`,
+                height: `${p.s}px`,
+                animationDelay: `${p.d}s`,
+                animationDuration: `${p.dur}s`,
+                ["--x" as string]: `${p.x}px`,
+              }}
+            />
+          ))}
+        </span>
         <span className="hero-noise" />
       </div>
       <div className="wrap inner">
+        {/* [HERO] Markenlogo mit Glow-Sockel und sanftem Schweben – prefers-reduced-motion sicher. */}
+        <div className="hero-logo-wrap">
+          <span className="hero-logo-glow" aria-hidden="true" />
+          <img className="hero-logo" src="/logo.png" alt="w0nder.Market" width={520} height={180} />
+        </div>
         <span className="eyebrow">
           <span className="eyebrow-dot" aria-hidden="true" />
           {t("hero.eyebrow")}

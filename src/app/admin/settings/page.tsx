@@ -48,6 +48,8 @@ export default async function AdminSettings() {
     referralReward: centsSettingToEuro(all[SETTING_KEYS.referralRewardCents] ?? "0"),
     referralFriend: centsSettingToEuro(all[SETTING_KEYS.referralFriendCents] ?? "0"),
     lowStockThreshold: all[SETTING_KEYS.lowStockThreshold] ?? "3",
+    themeAccent: all[SETTING_KEYS.themeAccent] ?? "#3b82f6",
+    themeAccent2: all[SETTING_KEYS.themeAccent2] ?? "#22d3ee",
     tiers,
   };
 
