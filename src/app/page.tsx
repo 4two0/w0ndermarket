@@ -116,6 +116,11 @@ export default async function Home() {
         <span className="hero-noise" />
       </div>
       <div className="wrap inner">
+        {/* [HERO] Markenlogo mit Glow-Sockel und sanftem Schweben – prefers-reduced-motion sicher. */}
+        <div className="hero-logo-wrap">
+          <span className="hero-logo-glow" aria-hidden="true" />
+          <img className="hero-logo" src="/logo.png" alt="w0nder.Market" width={520} height={180} />
+        </div>
         <span className="eyebrow">
           <span className="eyebrow-dot" aria-hidden="true" />
           {t("hero.eyebrow")}

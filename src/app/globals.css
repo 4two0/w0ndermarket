@@ -258,6 +258,12 @@ body { display: flex; flex-direction: column; }
   100% { transform: translate3d(var(--x, 12px), -78vh, 0); opacity: 0; }
 }
 
+/* Markenlogo im Hero: schwebend, mit weichem Markenblau-Glow dahinter. */
+.hero-logo-wrap { position: relative; display: flex; justify-content: center; margin-bottom: 14px; }
+.hero-logo { width: min(460px, 78%); height: auto; position: relative; z-index: 1; filter: drop-shadow(0 8px 34px rgba(59,130,246,.5)); animation: logoFloat 7s ease-in-out infinite; }
+.hero-logo-glow { position: absolute; top: 50%; left: 50%; width: min(520px, 90%); height: 170px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(ellipse at center, rgba(59,130,246,.42), rgba(34,211,238,.18) 45%, transparent 70%); filter: blur(26px); z-index: 0; animation: logoAura 7s ease-in-out infinite; }
+@keyframes logoFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@keyframes logoAura { 0%,100% { opacity: .75; transform: translate(-50%,-50%) scale(1); } 50% { opacity: 1; transform: translate(-50%,-50%) scale(1.06); } }
 .eyebrow-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 10px 1px var(--accent-2); animation: dotPulse 2.4s ease-in-out infinite; }
 @keyframes dotPulse { 0%,100% { box-shadow: 0 0 8px 1px var(--accent-2); } 50% { box-shadow: 0 0 16px 3px var(--accent-2); } }
 .hero-title { font-family: var(--font-head); font-weight: 800; line-height: 1.05; font-size: clamp(2rem, 6vw, 3.4rem); letter-spacing: .01em; }
@@ -432,6 +438,7 @@ body { display: flex; flex-direction: column; }
 @media (prefers-reduced-motion: reduce) {
   .hero-glow, .promo-dot, .hero-beam, .hero-grid, .hero-scan, .hero-sparks i,
   .hero-title .chrome, .hero .stat b.chrome, .hero-accent, .eyebrow-dot,
+  .hero-logo, .hero-logo-glow,
   .hero-cta .cta, .hero-cta .cta::after { animation: none !important; }
   .hero-sparks i { opacity: 0 !important; }
 }
