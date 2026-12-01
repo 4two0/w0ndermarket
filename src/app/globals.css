@@ -160,3 +160,17 @@ footer .inner { padding-block: 24px; display: flex; flex-wrap: wrap; gap: 8px 20
   .navlink { padding: 8px 10px; font-size: .84rem; }
   .iconbtn.cart-btn { padding: 8px 10px; }
 }
+
+/* Laufzeit-Auswahl (Produktdetail) */
+.dur-hint { color: var(--accent-2); font-size: .74rem; font-weight: 600; }
+.dur-label { font-size: .82rem; font-weight: 700; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+.dur-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 18px; }
+.dur-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: var(--surface); border: 1px solid var(--line); color: var(--fg); border-radius: 11px; padding: 10px 12px; transition: border-color .12s ease, box-shadow .12s ease; }
+.dur-opt:hover:not(:disabled) { border-color: var(--accent); }
+.dur-opt:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.dur-opt[aria-checked="true"] { border-color: var(--accent); background: linear-gradient(180deg, rgba(59,130,246,.22), rgba(37,99,235,.08)); box-shadow: 0 0 18px -8px var(--accent); }
+.dur-opt:disabled { opacity: .45; cursor: not-allowed; }
+.dur-opt .dur-name { font-weight: 700; font-size: .9rem; }
+.dur-opt .dur-price { font-family: var(--font-head); font-weight: 700; font-variant-numeric: tabular-nums; }
+.dur-opt .dur-stock { font-size: .7rem; }
+.cart-line .info .dur-tag, .keybox .krow .kdur { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--accent-2); font-size: .72rem; font-weight: 700; }

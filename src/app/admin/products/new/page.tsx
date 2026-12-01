@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import ProductForm from "@/components/admin/ProductForm";
+import { variantFormValues } from "@/components/admin/utils";
 
 export default async function NewProduct() {
   await requireAdmin();
@@ -27,7 +28,7 @@ export default async function NewProduct() {
             category: "",
             title: "",
             subtitle: "",
-            price: "",
+            variants: variantFormValues([]),
             color: "#3b82f6",
             badge: "",
             features: "",

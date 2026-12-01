@@ -1,5 +1,8 @@
 // Kleine Helfer für die Admin-Seiten (serverseitig nutzbar, ohne Client-Code).
 
+import { DURATIONS, type DurationCode } from "@/lib/durations";
+import type { VariantFormValue } from "./ProductForm";
+
 const berlinDayFmt = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Berlin",
   year: "numeric",
@@ -54,4 +57,50 @@ export function safeDecode(v: string): string {
   } catch {
     return v;
   }
+}
+
+/** Varianten-Zeilen für das Produktformular – immer alle vier Laufzeiten in fester Reihenfolge. */
+export function variantFormValues(
+  rows: {
+    id: string;
+    duration: string;
+    priceCents: number;
+    active: boolean;
+    _count: { keys: number; orderItems: number };
+  }[],
+  availableByVariant: Record<string, number> = {},
+  defaultOffered: readonly DurationCode[] = ["LIFETIME"]
+): VariantFormValue[] {
+  return DURATIONS.map((duration) => {
+    const row = rows.find((r) => r.duration === duration);
+    if (!row) {
+      return {
+        duration,
+        offered: rows.length === 0 && defaultOffered.includes(duration),
+        price: "",
+        active: true,
+        availableKeys: 0,
+        totalKeys: 0,
+        sold: 0,
+      };
+    }
+    return {
+      duration,
+      offered: true,
+      price: centsToInput(row.priceCents),
+      active: row.active,
+      availableKeys: availableByVariant[row.id] ?? 0,
+      totalKeys: row._count.keys,
+      sold: row._count.orderItems,
+    };
+  });
+}
+
+/** Preisspanne aktiver Varianten, z. B. "4,49 € – 29,90 €"; ohne aktive Variante "–". */
+export function priceRange(variants: { priceCents: number; active: boolean }[], fmt: (c: number) => string): string {
+  const prices = variants.filter((v) => v.active).map((v) => v.priceCents);
+  if (prices.length === 0) return "–";
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  return min === max ? fmt(min) : `${fmt(min)} – ${fmt(max)}`;
 }

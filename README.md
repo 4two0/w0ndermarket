@@ -8,9 +8,12 @@ Key-/Account-Lieferung, Kundenkonto und Admin-Panel. Gebaut mit **Next.js 14**
 
 ### Shop
 - Produktkatalog aus der Datenbank, mit Kategorien und Filter (Chrome-/Blau-Design, Logo)
-- Live-Bestand aus dem Key-Pool: „nur N übrig“ bei 1–3 freien Keys, „Ausverkauft“ bei 0
-  (Button gesperrt, Checkout lehnt zu große Mengen ab)
-- Warenkorb im Browser (bereinigt sich selbst, wenn Produkte deaktiviert oder ausverkauft sind)
+- **Laufzeiten** (3 Tage, 1 Woche, 1 Monat, Lifetime) mit eigenem Preis und eigenem Key-Pool je
+  Laufzeit – Karte zeigt „ab {günstigster Preis}“, im Detail wählt man die Laufzeit (siehe unten)
+- Live-Bestand je Laufzeit aus dem Key-Pool: „nur N übrig“ bei 1–3 freien Keys, „Ausverkauft“ bei 0
+  (Laufzeit-Button gesperrt, Checkout lehnt zu große Mengen ab)
+- Warenkorb im Browser, eine Zeile pro Produkt + Laufzeit (bereinigt sich selbst, wenn Produkte
+  bzw. Laufzeiten deaktiviert oder ausverkauft sind)
 - Kopfzeile mit Warenkorb sowie „Login“/„Registrieren“ bzw. „Mein Konto“ (und „Admin“ für Admins)
 - Startseite zeigt die Anzahl der **Customer** live aus der Datenbank
 - **Stripe Checkout** (gehostete Bezahlseite – keine Kartendaten auf dem eigenen Server),
@@ -31,10 +34,39 @@ Key-/Account-Lieferung, Kundenkonto und Admin-Panel. Gebaut mit **Next.js 14**
 
 ### Admin-Panel (`/admin`, nur Rolle ADMIN)
 - Kennzahlen: Umsatz heute / 30 Tage / gesamt, Bestellungen, Benutzer, Customer
-- Produkte anlegen, bearbeiten, aktivieren/deaktivieren, sortieren
-- Key-Pool pro Produkt pflegen (Keys/Zugangsdaten hinzufügen, freie Keys löschen, Bestand sehen)
+- Produkte anlegen, bearbeiten, aktivieren/deaktivieren, sortieren – inkl. Laufzeiten mit Preisen
+- Key-Pool pro Produkt und Laufzeit pflegen (Keys/Zugangsdaten hinzufügen, freie Keys löschen, Bestand sehen)
+- Dashboard warnt bei jeder aktiven Laufzeit mit weniger als 3 freien Keys („Produkt · Laufzeit“)
 - Bestellungen ansehen, als erstattet bzw. wieder als bezahlt markieren
 - Benutzer verwalten: sperren/entsperren, Admin-Rechte vergeben/entziehen
+
+### Laufzeiten (Varianten)
+
+Jedes Produkt wird in einer oder mehreren **Laufzeiten** verkauft. Jede Laufzeit ist ein
+eigener Datensatz (`ProductVariant`) mit **eigenem Preis** und **eigenem Key-Pool** – ein
+3-Tage-Key ist also ein anderer Key als ein Lifetime-Key.
+
+| Code | Anzeige |
+|---|---|
+| `3D` | 3 Tage |
+| `1W` | 1 Woche |
+| `1M` | 1 Monat |
+| `LIFETIME` | Lifetime |
+
+Codes, Reihenfolge und Anzeigenamen stehen zentral in `src/lib/durations.ts`.
+
+- **Welche Laufzeiten ein Produkt hat**, legst du im Admin-Panel unter *Produkte → Bearbeiten*
+  im Abschnitt „Laufzeiten & Preise“ fest: pro Laufzeit „angeboten“, Preis (`12,99` oder `12.99`,
+  mindestens 0,50 €) und „aktiv“. Neue Produkte der Kategorie „Mod-Menüs“ starten mit allen vier
+  Laufzeiten, alle anderen nur mit Lifetime.
+- Entfernst du eine Laufzeit, die schon Keys oder Bestellungen hat, wird sie **deaktiviert statt
+  gelöscht** (Bestellhistorie und Keys bleiben erhalten). Inaktive Laufzeiten sind im Shop unsichtbar.
+- Der Shop zeigt auf der Karte „ab {günstigster aktiver Preis}“ (bei nur einer Laufzeit den Preis
+  direkt); ein Produkt ohne freie Keys in allen aktiven Laufzeiten ist „Ausverkauft“. Produkte ganz
+  ohne aktive Laufzeit erscheinen nicht im Shop.
+- Checkout und Lieferung arbeiten pro Laufzeit: Preis kommt aus der Variante in der DB, die
+  Stripe-Position heißt z. B. „GTA V – Mod Menü · 1 Monat“, der Key kommt aus dem Pool genau dieser
+  Laufzeit, und die Bestellung speichert die Laufzeit (Erfolgsseite, Mail, Kundenkonto, Admin).
 
 ### Die „Customer“-Regel
 Jeder registrierte Benutzer ist zunächst normaler **User**. Sobald eine Bestellung
@@ -59,11 +91,30 @@ oder Krypto. Der Stripe-Teil hier funktioniert technisch sofort, sobald du gült
 npm install
 cp .env.example .env         # Werte eintragen (siehe unten), v. a. AUTH_SECRET
 npx prisma db push           # Datenbank-Tabellen anlegen/aktualisieren
-npm run db:seed              # Start-Produkte, Demo-Keys und Admin-User anlegen
+npm run db:seed              # Start-Produkte, Laufzeiten, Demo-Keys und Admin-User anlegen
 npm run dev                  # http://localhost:3000
 ```
 
 Ohne Stripe-Keys läuft die Seite inkl. Konto und Admin-Panel, nur der Checkout ist deaktiviert.
+
+### Entwicklungs-Datenbank neu aufsetzen
+
+Das Projekt nutzt `prisma db push` (kein Migrations-Ordner). Enthält die lokale Datenbank nur
+Demo-Daten, setzt man sie nach Schema-Änderungen am einfachsten komplett neu auf:
+
+```bash
+npx prisma db push --force-reset   # LÖSCHT alle Daten und legt die Tabellen neu an
+npm run db:seed                    # Produkte, Laufzeiten, Demo-Keys, Admin
+```
+
+Der Seed ist idempotent – ein zweiter Lauf legt nichts doppelt an.
+
+> ⚠️ **Bestehende Live-Datenbank und die Laufzeiten:** Mit Einführung der Laufzeiten ist
+> `Product.priceCents` entfallen und jeder Key braucht eine Laufzeit (`LicenseKey.variantId`).
+> `npx prisma db push` kann eine Datenbank mit vorhandenen Keys deshalb nicht ohne Datenverlust
+> umstellen (Prisma bricht mit einer Warnung ab). Auf einem Server mit echten Bestellungen/Keys:
+> vorher sichern und die Daten gezielt überführen (Varianten anlegen, Keys einer Variante zuordnen),
+> statt `--force-reset` zu verwenden.
 
 > Prisma liest die `DATABASE_URL` aus `.env`. Next.js liest zusätzlich `.env.local`;
 > am einfachsten alle Werte in `.env` pflegen.
@@ -86,9 +137,15 @@ Ohne Stripe-Keys läuft die Seite inkl. Konto und Admin-Panel, nur der Checkout 
 
 Das Skript `prisma/seed.mjs` ist idempotent und darf beliebig oft laufen:
 
-- legt die 8 Start-Produkte an bzw. aktualisiert Titel, Preise usw. (der Aktiv-Status
+- legt die 8 Start-Produkte an bzw. aktualisiert Titel, Texte usw. (der Aktiv-Status
   bleibt beim Aktualisieren unangetastet),
-- legt **Demo-Keys** nur für Produkte an, die noch gar keine Keys haben,
+- legt die **Laufzeit-Varianten** an bzw. aktualisiert deren Preise (Aktiv-Status bleibt unangetastet):
+  - Gaming-Accounts: nur Lifetime zum bisherigen Preis,
+  - Mod-Menüs: alle vier Laufzeiten; Lifetime = bisheriger Preis, 1 Monat ≈ 45 %, 1 Woche ≈ 25 %,
+    3 Tage ≈ 15 %, jeweils auf x,49 bzw. x,99 gerundet
+    (z. B. GTA V: 4,49 € / 7,49 € / 13,49 € / 29,90 €),
+- legt **Demo-Keys** nur für Laufzeiten an, die noch gar keine Keys haben (Accounts: im
+  Lifetime-Pool; Mod-Menüs: 2 Keys je Laufzeit mit Laufzeit-Suffix, z. B. `DEMO-A-0001-1M`),
 - legt den Admin aus `ADMIN_EMAIL`/`ADMIN_PASSWORD` an bzw. setzt dessen Passwort und
   Admin-Rolle neu (wird übersprungen, wenn `ADMIN_PASSWORD` leer oder kürzer als 8 Zeichen ist).
 
@@ -115,9 +172,16 @@ und die Bestellung seinem Konto zugeordnet.
 
 ## Lieferdaten pflegen
 
-Keys/Zugangsdaten liegen in der Datenbank (Tabelle `LicenseKey`) und werden im
-Admin-Panel unter **Keys** pro Produkt gepflegt. Jeder Eintrag wird genau einmal
-ausgeliefert. Ist ein Produkt während des Bezahlvorgangs ausverkauft, wird die
+Keys/Zugangsdaten liegen in der Datenbank (Tabelle `LicenseKey`) und gehören immer zu
+**einer Laufzeit** eines Produkts. Gepflegt werden sie im Admin-Panel unter **Keys**:
+
+1. Produkt öffnen – oben steht der Bestand je Laufzeit.
+2. Im Formular „Keys hinzufügen“ die **Laufzeit wählen** (Pflichtfeld; nur die Laufzeiten dieses
+   Produkts), Keys einfügen (ein Key bzw. Zugang pro Zeile) und speichern.
+3. Die Keys landen im Pool dieser Laufzeit und werden nur bei deren Kauf ausgeliefert.
+   Duplikate werden über alle Laufzeiten des Produkts hinweg übersprungen.
+
+Jeder Eintrag wird genau einmal ausgeliefert (älteste zuerst). Ist eine Laufzeit während des Bezahlvorgangs ausverkauft, wird die
 Bestellung trotzdem angelegt, der fehlende Key im Server-Log deutlich markiert
 (`[fulfillment] AUSVERKAUFT …`) und muss manuell nachgeliefert werden.
 
@@ -200,12 +264,12 @@ DNS: A-Record von `w0nder.eu` auf die IP deines Rootservers zeigen lassen.
 ## Projektstruktur
 
 ```
-prisma/schema.prisma   Datenmodell (User, Product, LicenseKey, Order, OrderItem)
-prisma/seed.mjs        Startdaten (Produkte, Demo-Keys, Admin)
+prisma/schema.prisma   Datenmodell (User, Product, ProductVariant, LicenseKey, Order, OrderItem)
+prisma/seed.mjs        Startdaten (Produkte, Laufzeiten, Demo-Keys, Admin)
 src/app/               Shop-Startseite, Erfolgsseite, Login/Registrierung,
                        /account (Kundenkonto), /admin (Admin-Panel)
 src/app/api/           checkout (Stripe-Session), webhook (Lieferung/Erstattung)
 src/components/        Shop, SiteHeader, ClearCart, Konto- und Admin-Komponenten
-src/lib/               db, auth/session, products, fulfillment, stripe, format
+src/lib/               db, auth/session, products, durations, fulfillment, stripe, format
 public/logo.png        Logo
 ```

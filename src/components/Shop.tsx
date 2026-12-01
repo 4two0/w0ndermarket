@@ -1,20 +1,30 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { Product } from "@/lib/products";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { Product, ProductVariantView } from "@/lib/products";
 import { formatEUR } from "@/lib/format";
+import { CART_STORAGE_KEY, LEGACY_CART_STORAGE_KEY } from "@/lib/cart-storage";
 import SiteHeader, { type HeaderUser } from "./SiteHeader";
 
-type Cart = Record<string, number>; // productId -> qty
-const STORAGE_KEY = "wm-cart";
-const MAX_PER_PRODUCT = 10;
+/** Eine Warenkorb-Zeile = ein Produkt in einer Laufzeit. */
+interface CartLine {
+  productId: string;
+  variantId: string;
+  qty: number;
+}
+type Cart = Record<string, CartLine>; // variantId -> Zeile
+const MAX_PER_LINE = 10;
 
 interface ShopProps {
+  /** Aktive Produkte inkl. aktiver Laufzeit-Varianten und deren freiem Bestand. */
   products: Product[];
-  /** Freie Keys pro Produkt-ID. */
-  stock: Record<string, number>;
   user: HeaderUser | null;
   customerCount: number;
+}
+
+interface VariantRef {
+  p: Product;
+  v: ProductVariantView;
 }
 
 function initials(t: string): string {
@@ -27,59 +37,138 @@ function initials(t: string): string {
     .toUpperCase();
 }
 
-export default function Shop({ products, stock, user, customerCount }: ShopProps) {
+function totalStock(p: Product): number {
+  return p.variants.reduce((s, v) => s + v.stock, 0);
+}
+
+function stockLabel(n: number): { label: string; cls: string } {
+  if (n === 0) return { label: "Ausverkauft", cls: "out" };
+  if (n <= 3) return { label: `nur ${n} übrig`, cls: "low" };
+  return { label: "verfügbar", cls: "" };
+}
+
+/** Verfügbarkeit auf Produktebene (Karte). */
+function productAvailability(p: Product): { label: string; cls: string } {
+  if (p.variants.length === 1) return stockLabel(p.variants[0].stock);
+  return totalStock(p) === 0 ? { label: "Ausverkauft", cls: "out" } : { label: "verfügbar", cls: "" };
+}
+
+/** "ab"-Preis nur, wenn es mehrere Laufzeiten gibt. */
+function priceLabel(p: Product): string {
+  return p.variants.length > 1 ? `ab ${formatEUR(p.fromPriceCents)}` : formatEUR(p.fromPriceCents);
+}
+
+function firstInStock(p: Product): ProductVariantView | null {
+  return p.variants.find((v) => v.stock > 0) ?? null;
+}
+
+/**
+ * Liest den Warenkorb aus localStorage und bereinigt ihn: unbekannte/inaktive Varianten
+ * entfernen, Mengen auf den Bestand begrenzen. Das Altformat (productId -> Menge) wird
+ * übernommen, wenn das Produkt genau eine Laufzeit hat; sonst verworfen.
+ */
+function loadCart(
+  variantIndex: Map<string, VariantRef>,
+  products: Product[]
+): { cart: Cart; changed: boolean } {
+  const cart: Cart = {};
+  let changed = false;
+
+  function put(productId: string, variantId: string, rawQty: unknown) {
+    const qty = Math.floor(Number(rawQty) || 0);
+    if (qty < 1) return;
+    const ref = variantIndex.get(variantId);
+    if (!ref || ref.p.id !== productId) {
+      changed = true;
+      return;
+    }
+    const max = Math.min(MAX_PER_LINE, ref.v.stock);
+    const current = cart[variantId]?.qty ?? 0;
+    const next = Math.min(current + qty, max);
+    if (next !== current + qty) changed = true;
+    if (next > 0) cart[variantId] = { productId, variantId, qty: next };
+    else delete cart[variantId];
+  }
+
+  try {
+    const raw = localStorage.getItem(CART_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    const lines =
+      parsed && typeof parsed === "object" && Array.isArray((parsed as { lines?: unknown }).lines)
+        ? ((parsed as { lines: unknown[] }).lines)
+        : [];
+    for (const line of lines) {
+      if (!line || typeof line !== "object") continue;
+      const l = line as Record<string, unknown>;
+      put(String(l.productId ?? ""), String(l.variantId ?? ""), l.qty);
+    }
+  } catch {
+    // Defekter Eintrag -> ignorieren.
+  }
+
+  try {
+    const legacyRaw = localStorage.getItem(LEGACY_CART_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy: unknown = JSON.parse(legacyRaw);
+      if (legacy && typeof legacy === "object" && !Array.isArray(legacy)) {
+        const byId = new Map(products.map((p) => [p.id, p]));
+        for (const [productId, qty] of Object.entries(legacy as Record<string, unknown>)) {
+          if (Math.floor(Number(qty) || 0) < 1) continue;
+          const p = byId.get(productId);
+          if (p && p.variants.length === 1) put(productId, p.variants[0].id, qty);
+          else changed = true; // Laufzeit nicht eindeutig -> Artikel verwerfen.
+        }
+      }
+      localStorage.removeItem(LEGACY_CART_STORAGE_KEY);
+    }
+  } catch {
+    // Altformat defekt -> verwerfen.
+  }
+
+  return { cart, changed };
+}
+
+export default function Shop({ products, user, customerCount }: ShopProps) {
   const [cart, setCart] = useState<Cart>({});
   const [cartLoaded, setCartLoaded] = useState(false);
   const [cartNotice, setCartNotice] = useState<string | null>(null);
   const [canceled, setCanceled] = useState(false);
   const [activeCat, setActiveCat] = useState<string>("Alle");
   const [detail, setDetail] = useState<Product | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const optionRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const variantIndex = useMemo(() => {
+    const m = new Map<string, VariantRef>();
+    for (const p of products) for (const v of p.variants) m.set(v.id, { p, v });
+    return m;
+  }, [products]);
 
-  function maxFor(id: string): number {
-    return Math.min(MAX_PER_PRODUCT, stock[id] ?? 0);
+  function maxFor(variantId: string): number {
+    return Math.min(MAX_PER_LINE, variantIndex.get(variantId)?.v.stock ?? 0);
   }
 
-  // Warenkorb aus localStorage laden und bereinigen: unbekannte/inaktive Produkte
-  // entfernen, Mengen auf den verfügbaren Bestand begrenzen.
   useEffect(() => {
-    let changed = false;
-    const clean: Cart = {};
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : {};
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
-          const qty = Math.floor(Number(value) || 0);
-          const max = byId.has(id) ? Math.min(MAX_PER_PRODUCT, stock[id] ?? 0) : 0;
-          const next = Math.min(qty, max);
-          if (next !== qty) changed = true;
-          if (next > 0) clean[id] = next;
-        }
-      }
-    } catch {
-      // Defekter Eintrag -> leerer Warenkorb.
-    }
+    const { cart: clean, changed } = loadCart(variantIndex, products);
     setCart(clean);
     if (changed) {
       setCartNotice(
-        "Dein Warenkorb wurde angepasst, weil einige Artikel nicht mehr (in dieser Menge) verfügbar sind."
+        "Dein Warenkorb wurde angepasst, weil einige Artikel nicht mehr (in dieser Menge oder Laufzeit) verfügbar sind."
       );
     }
     setCartLoaded(true);
     try {
       setCanceled(new URLSearchParams(window.location.search).get("canceled") === "1");
     } catch {}
-  }, [byId, stock]);
+  }, [variantIndex, products]);
 
   useEffect(() => {
     if (!cartLoaded) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cart));
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify({ v: 2, lines: Object.values(cart) }));
     } catch {}
   }, [cart, cartLoaded]);
 
@@ -93,42 +182,51 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
   );
   const items = useMemo(
     () =>
-      Object.entries(cart)
-        .map(([id, qty]) => ({ p: byId.get(id), qty }))
-        .filter((x): x is { p: Product; qty: number } => !!x.p),
-    [cart, byId]
+      Object.values(cart)
+        .map((line) => {
+          const ref = variantIndex.get(line.variantId);
+          return ref ? { ...ref, qty: line.qty } : null;
+        })
+        .filter((x): x is VariantRef & { qty: number } => !!x),
+    [cart, variantIndex]
   );
-  const totalCents = items.reduce((s, { p, qty }) => s + p.priceCents * qty, 0);
+  const totalCents = items.reduce((s, { v, qty }) => s + v.priceCents * qty, 0);
   const totalQty = items.reduce((s, { qty }) => s + qty, 0);
 
-  function canAdd(id: string): boolean {
-    return (cart[id] || 0) < maxFor(id);
+  function canAdd(variantId: string): boolean {
+    return (cart[variantId]?.qty || 0) < maxFor(variantId);
   }
-  function add(id: string) {
+  function add(productId: string, variantId: string) {
     setCart((c) => {
-      const current = c[id] || 0;
-      if (current >= maxFor(id)) return c;
-      return { ...c, [id]: current + 1 };
+      const current = c[variantId]?.qty || 0;
+      if (current >= maxFor(variantId)) return c;
+      return { ...c, [variantId]: { productId, variantId, qty: current + 1 } };
     });
     setError(null);
   }
-  function decrement(id: string) {
+  function decrement(variantId: string) {
     setCart((c) => {
-      const current = c[id] || 0;
+      const line = c[variantId];
+      if (!line) return c;
       const next = { ...c };
-      if (current <= 1) delete next[id];
-      else next[id] = current - 1;
+      if (line.qty <= 1) delete next[variantId];
+      else next[variantId] = { ...line, qty: line.qty - 1 };
       return next;
     });
     setError(null);
   }
-  function remove(id: string) {
+  function remove(variantId: string) {
     setCart((c) => {
       const next = { ...c };
-      delete next[id];
+      delete next[variantId];
       return next;
     });
     setError(null);
+  }
+
+  function openDetail(p: Product) {
+    setDetail(p);
+    setSelectedVariantId((firstInStock(p) ?? p.variants[0])?.id ?? null);
   }
 
   async function checkout() {
@@ -139,7 +237,7 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: items.map(({ p, qty }) => ({ id: p.id, qty })),
+          items: items.map(({ p, v, qty }) => ({ productId: p.id, variantId: v.id, qty })),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -153,12 +251,26 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
     }
   }
 
-  function availability(id: string): { label: string; cls: string } {
-    const n = stock[id] ?? 0;
-    if (n === 0) return { label: "Ausverkauft", cls: "out" };
-    if (n <= 3) return { label: `nur ${n} übrig`, cls: "low" };
-    return { label: "verfügbar", cls: "" };
+  // Tastatursteuerung der Laufzeit-Auswahl (Radiogroup): Pfeiltasten, Pos1, Ende.
+  function onDurationKeyDown(e: KeyboardEvent<HTMLDivElement>, p: Product) {
+    const enabled = p.variants.filter((v) => v.stock > 0);
+    if (enabled.length === 0) return;
+    const idx = enabled.findIndex((v) => v.id === selectedVariantId);
+    let next: ProductVariantView | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = enabled[(idx + 1) % enabled.length];
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
+      next = enabled[(idx - 1 + enabled.length) % enabled.length];
+    else if (e.key === "Home") next = enabled[0];
+    else if (e.key === "End") next = enabled[enabled.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    setSelectedVariantId(next.id);
+    optionRefs.current[next.id]?.focus();
   }
+
+  const selected: ProductVariantView | null =
+    detail?.variants.find((v) => v.id === selectedVariantId) ?? null;
+  const detailSoldOut = detail ? totalStock(detail) === 0 : true;
 
   return (
     <>
@@ -220,11 +332,12 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
           ) : (
             <div className="grid">
               {list.map((p) => {
-                const av = availability(p.id);
-                const soldOut = (stock[p.id] ?? 0) === 0;
-                const addable = canAdd(p.id);
+                const av = productAvailability(p);
+                const soldOut = totalStock(p) === 0;
+                const single = p.variants.length === 1 ? p.variants[0] : null;
+                const addable = single ? canAdd(single.id) : !soldOut;
                 return (
-                  <article key={p.id} className="card" onClick={() => setDetail(p)}>
+                  <article key={p.id} className="card" onClick={() => openDetail(p)}>
                     <div
                       className="thumb"
                       style={{
@@ -239,8 +352,13 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
                       <div className="sub">
                         {p.cat} · {p.sub}
                       </div>
+                      {p.variants.length > 1 && (
+                        <div className="dur-hint">
+                          {p.variants.map((v) => v.label).join(" · ")}
+                        </div>
+                      )}
                       <div className="card-foot">
-                        <span className="price chrome">{formatEUR(p.priceCents)}</span>
+                        <span className="price chrome">{priceLabel(p)}</span>
                         <span className={`avail ${av.cls}`}>{av.label}</span>
                       </div>
                       <button
@@ -248,14 +366,17 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
                         disabled={!addable}
                         onClick={(e) => {
                           e.stopPropagation();
-                          add(p.id);
+                          if (single) add(p.id, single.id);
+                          else openDetail(p);
                         }}
                       >
                         {soldOut
                           ? "Ausverkauft"
-                          : addable
-                            ? "In den Warenkorb"
-                            : "Maximale Menge im Warenkorb"}
+                          : !single
+                            ? "Laufzeit wählen"
+                            : addable
+                              ? "In den Warenkorb"
+                              : "Maximale Menge im Warenkorb"}
                       </button>
                     </div>
                   </article>
@@ -297,10 +418,46 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
               <div className="dsub">
                 {detail.cat} · {detail.sub}
               </div>
-              <div className="dprice chrome">{formatEUR(detail.priceCents)}</div>
-              <p className={`avail ${availability(detail.id).cls}`} style={{ margin: "0 0 14px" }}>
-                {availability(detail.id).label}
-              </p>
+              <div className="dprice chrome">
+                {selected ? formatEUR(selected.priceCents) : priceLabel(detail)}
+              </div>
+
+              <div className="dur-label" id="dur-label">
+                Laufzeit
+              </div>
+              <div
+                className="dur-group"
+                role="radiogroup"
+                aria-labelledby="dur-label"
+                onKeyDown={(e) => onDurationKeyDown(e, detail)}
+              >
+                {detail.variants.map((v) => {
+                  const isSel = v.id === selectedVariantId;
+                  const out = v.stock === 0;
+                  const sl = stockLabel(v.stock);
+                  const focusable = isSel || (!selected && v.id === firstInStock(detail)?.id);
+                  return (
+                    <button
+                      key={v.id}
+                      ref={(el) => {
+                        optionRefs.current[v.id] = el;
+                      }}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSel}
+                      disabled={out}
+                      tabIndex={focusable ? 0 : -1}
+                      className="dur-opt"
+                      onClick={() => setSelectedVariantId(v.id)}
+                    >
+                      <span className="dur-name">{v.label}</span>
+                      <span className="dur-price">{formatEUR(v.priceCents)}</span>
+                      <span className={`dur-stock avail ${sl.cls}`}>{sl.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {detail.features.length > 0 && (
                 <>
                   <strong>Enthalten:</strong>
@@ -315,17 +472,18 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
             <div className="panel-foot">
               <button
                 className="btn-primary"
-                disabled={!canAdd(detail.id)}
+                disabled={!selected || selected.stock === 0 || !canAdd(selected.id)}
                 onClick={() => {
-                  add(detail.id);
+                  if (!selected) return;
+                  add(detail.id, selected.id);
                   setDetail(null);
                   setCartOpen(true);
                 }}
               >
-                {(stock[detail.id] ?? 0) === 0
+                {detailSoldOut || !selected || selected.stock === 0
                   ? "Ausverkauft"
-                  : canAdd(detail.id)
-                    ? "In den Warenkorb"
+                  : canAdd(selected.id)
+                    ? `In den Warenkorb · ${selected.label}`
                     : "Maximale Menge im Warenkorb"}
               </button>
             </div>
@@ -345,11 +503,7 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
               </button>
             </div>
             <div className="panel-body">
-              {cartNotice && (
-                <div className="notice">
-                  {cartNotice}
-                </div>
-              )}
+              {cartNotice && <div className="notice">{cartNotice}</div>}
               {items.length === 0 ? (
                 <div className="empty">
                   Dein Warenkorb ist leer.
@@ -357,8 +511,8 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
                   Füge oben ein Angebot hinzu.
                 </div>
               ) : (
-                items.map(({ p, qty }) => (
-                  <div className="cart-line" key={p.id}>
+                items.map(({ p, v, qty }) => (
+                  <div className="cart-line" key={v.id}>
                     <div
                       className="mini"
                       style={{
@@ -369,26 +523,27 @@ export default function Shop({ products, stock, user, customerCount }: ShopProps
                     </div>
                     <div className="info">
                       <h4>{p.title}</h4>
-                      <span>{formatEUR(p.priceCents)} pro Stück</span>
+                      <span className="dur-tag">{v.label}</span>{" "}
+                      <span>{formatEUR(v.priceCents)} pro Stück</span>
                       <div className="qty-ctl">
-                        <button onClick={() => decrement(p.id)} aria-label="Menge verringern">
+                        <button onClick={() => decrement(v.id)} aria-label="Menge verringern">
                           −
                         </button>
                         <b>{qty}</b>
                         <button
-                          onClick={() => add(p.id)}
-                          disabled={!canAdd(p.id)}
+                          onClick={() => add(p.id, v.id)}
+                          disabled={!canAdd(v.id)}
                           aria-label="Menge erhöhen"
                         >
                           +
                         </button>
                       </div>
                       <br />
-                      <button className="rm" onClick={() => remove(p.id)}>
+                      <button className="rm" onClick={() => remove(v.id)}>
                         entfernen
                       </button>
                     </div>
-                    <span className="lp">{formatEUR(p.priceCents * qty)}</span>
+                    <span className="lp">{formatEUR(v.priceCents * qty)}</span>
                   </div>
                 ))
               )}

@@ -25,34 +25,54 @@ model User {
 }
 
 model Product {
-  id         String       @id // sprechende ID, z. B. "mc-full"
+  id         String           @id // sprechende ID, z. B. "mc-full"
   category   String // "Gaming-Accounts" | "Mod-Menüs" | frei erweiterbar
   title      String
   subtitle   String
-  priceCents Int
-  color      String       @default("#3b82f6")
+  color      String           @default("#3b82f6")
   badge      String?
-  features   String       @default("[]") // JSON-Array von Strings
-  active     Boolean      @default(true)
-  sortOrder  Int          @default(0)
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  features   String           @default("[]") // JSON-Array von Strings
+  active     Boolean          @default(true)
+  sortOrder  Int              @default(0)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  // Preise stehen ausschließlich an den Varianten (Laufzeiten), siehe ProductVariant.
+  variants   ProductVariant[]
   keys       LicenseKey[]
   orderItems OrderItem[]
 }
 
+// Eine Laufzeit eines Produkts mit eigenem Preis und eigenem Key-Pool.
+// Codes und Anzeigenamen: src/lib/durations.ts.
+model ProductVariant {
+  id         String       @id @default(cuid())
+  productId  String
+  product    Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  duration   String // "3D" | "1W" | "1M" | "LIFETIME"
+  priceCents Int
+  active     Boolean      @default(true)
+  keys       LicenseKey[]
+  orderItems OrderItem[]
+
+  @@unique([productId, duration])
+}
+
 // Ein Eintrag im Lieferpool: Lizenz-Key oder Zugangsdaten für genau EINE Einheit.
 model LicenseKey {
-  id          String     @id @default(cuid())
+  id          String         @id @default(cuid())
   productId   String
-  product     Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product     Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // Laufzeit-Pool: ein 3-Tage-Key ist ein anderer Key als ein Lifetime-Key.
+  variantId   String
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
   value       String
-  orderItemId String?    @unique
-  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id])
+  orderItemId String?        @unique
+  orderItem   OrderItem?     @relation(fields: [orderItemId], references: [id])
   deliveredAt DateTime?
-  createdAt   DateTime   @default(now())
+  createdAt   DateTime       @default(now())
 
   @@index([productId, orderItemId])
+  @@index([variantId, orderItemId])
 }
 
 model Order {
@@ -69,12 +89,16 @@ model Order {
 
 // Eine Einheit pro Zeile (Menge 3 = 3 Zeilen), damit jede Zeile genau einen Key bekommt.
 model OrderItem {
-  id        String      @id @default(cuid())
+  id        String          @id @default(cuid())
   orderId   String
-  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String
-  product   Product     @relation(fields: [productId], references: [id])
+  product   Product         @relation(fields: [productId], references: [id])
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  // Snapshots zum Kaufzeitpunkt (bleiben auch erhalten, wenn Produkt/Variante sich ändern).
   title     String
+  duration  String          @default("LIFETIME")
   unitCents Int
   key       LicenseKey?
 }

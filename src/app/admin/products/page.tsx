@@ -3,7 +3,8 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatEUR } from "@/lib/format";
 import ActiveToggle from "@/components/admin/ActiveToggle";
-import { firstParam } from "@/components/admin/utils";
+import { firstParam, priceRange } from "@/components/admin/utils";
+import { durationLabel, sortByDuration } from "@/lib/durations";
 
 type Props = { searchParams: Record<string, string | string[] | undefined> };
 
@@ -12,7 +13,13 @@ export default async function AdminProducts({ searchParams }: Props) {
   const deleted = firstParam(searchParams.deleted) === "1";
 
   const [products, availGroups] = await Promise.all([
-    db.product.findMany({ orderBy: [{ sortOrder: "asc" }, { title: "asc" }], include: { _count: { select: { orderItems: true } } } }),
+    db.product.findMany({
+      orderBy: [{ sortOrder: "asc" }, { title: "asc" }],
+      include: {
+        _count: { select: { orderItems: true } },
+        variants: { select: { duration: true, priceCents: true, active: true } },
+      },
+    }),
     db.licenseKey.groupBy({ by: ["productId"], where: { orderItemId: null }, _count: { _all: true } }),
   ]);
   const avail = new Map(availGroups.map((g) => [g.productId, g._count._all]));
@@ -39,6 +46,7 @@ export default async function AdminProducts({ searchParams }: Props) {
                 <tr>
                   <th>Produkt</th>
                   <th>Kategorie</th>
+                  <th>Laufzeiten</th>
                   <th className="r">Preis</th>
                   <th className="r">Verfügbar</th>
                   <th className="r">Verkauft</th>
@@ -62,7 +70,20 @@ export default async function AdminProducts({ searchParams }: Props) {
                         </div>
                       </td>
                       <td className="a-nowrap">{p.category}</td>
-                      <td className="r a-num a-nowrap">{formatEUR(p.priceCents)}</td>
+                      <td>
+                        {p.variants.length === 0 ? (
+                          <span className="a-badge a-badge-warn">⚠ Keine Laufzeit</span>
+                        ) : (
+                          <span className="a-dur-list">
+                            {sortByDuration(p.variants).map((v) => (
+                              <span key={v.duration} className={`a-dur-chip${v.active ? "" : " off"}`} title={v.active ? undefined : "inaktiv"}>
+                                {durationLabel(v.duration)}
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                      </td>
+                      <td className="r a-num a-nowrap">{priceRange(p.variants, formatEUR)}</td>
                       <td className="r">
                         <Link href={`/admin/keys/${encodeURIComponent(p.id)}`} className={`a-num a-stock${a === 0 ? " bad" : a < 3 ? " warn" : ""}`}>{a}</Link>
                       </td>

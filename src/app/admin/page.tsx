@@ -5,6 +5,7 @@ import { formatDateTime, formatEUR } from "@/lib/format";
 import RevenueChart from "@/components/admin/RevenueChart";
 import { OrderStatusBadge } from "@/components/admin/StatusBadge";
 import { berlinDayKey, lastBerlinDays } from "@/components/admin/utils";
+import { compareDurations, durationLabel } from "@/lib/durations";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -14,14 +15,18 @@ export default async function AdminDashboard() {
   const since30 = new Date(now.getTime() - 30 * DAY);
   const since15 = new Date(now.getTime() - 15 * DAY);
 
-  const [total, last30, recentPaid, customers, usersTotal, products, availGroups, latest] = await Promise.all([
+  const [total, last30, recentPaid, customers, usersTotal, variants, availGroups, latest] = await Promise.all([
     db.order.aggregate({ where: { status: "PAID" }, _sum: { totalCents: true } }),
     db.order.aggregate({ where: { status: "PAID", createdAt: { gte: since30 } }, _sum: { totalCents: true }, _count: true }),
     db.order.findMany({ where: { status: "PAID", createdAt: { gte: since15 } }, select: { createdAt: true, totalCents: true } }),
     db.user.count({ where: { customerSince: { not: null } } }),
     db.user.count(),
-    db.product.findMany({ where: { active: true }, select: { id: true, title: true, category: true }, orderBy: [{ sortOrder: "asc" }, { title: "asc" }] }),
-    db.licenseKey.groupBy({ by: ["productId"], where: { orderItemId: null }, _count: { _all: true } }),
+    // Niedriger Bestand wird pro aktiver Laufzeit (Variante) aktiver Produkte geprüft.
+    db.productVariant.findMany({
+      where: { active: true, product: { active: true } },
+      select: { id: true, duration: true, product: { select: { id: true, title: true, category: true, sortOrder: true } } },
+    }),
+    db.licenseKey.groupBy({ by: ["variantId"], where: { orderItemId: null }, _count: { _all: true } }),
     db.order.findMany({ orderBy: { createdAt: "desc" }, take: 10, select: { id: true, email: true, totalCents: true, status: true, createdAt: true, _count: { select: { items: true } } } }),
   ]);
 
@@ -35,11 +40,25 @@ export default async function AdminDashboard() {
   const days = dayKeys.map((key) => ({ key, cents: buckets.get(key) ?? 0 }));
   const todayCents = buckets.get(todayKey) ?? 0;
 
-  const availMap = new Map(availGroups.map((g) => [g.productId, g._count._all]));
-  const lowStock = products
-    .map((p) => ({ ...p, available: availMap.get(p.id) ?? 0 }))
-    .filter((p) => p.available < 3)
-    .sort((a, b) => a.available - b.available);
+  const availMap = new Map(availGroups.map((g) => [g.variantId, g._count._all]));
+  const lowStock = variants
+    .map((v) => ({
+      id: v.id,
+      productId: v.product.id,
+      label: `${v.product.title} · ${durationLabel(v.duration)}`,
+      category: v.product.category,
+      sortOrder: v.product.sortOrder,
+      duration: v.duration,
+      available: availMap.get(v.id) ?? 0,
+    }))
+    .filter((v) => v.available < 3)
+    .sort(
+      (a, b) =>
+        a.available - b.available ||
+        a.sortOrder - b.sortOrder ||
+        a.label.localeCompare(b.label, "de") ||
+        compareDurations(a.duration, b.duration)
+    );
 
   const kpis = [
     { label: "Umsatz heute", value: formatEUR(todayCents) },
@@ -79,14 +98,14 @@ export default async function AdminDashboard() {
             <Link href="/admin/keys" className="a-link">Lagerbestand →</Link>
           </div>
           {lowStock.length === 0 ? (
-            <p className="a-empty">Alle aktiven Produkte haben mindestens 3 verfügbare Keys.</p>
+            <p className="a-empty">Alle aktiven Laufzeiten haben mindestens 3 verfügbare Keys.</p>
           ) : (
             <ul className="a-list">
               {lowStock.map((p) => (
                 <li key={p.id}>
-                  <Link href={`/admin/keys/${encodeURIComponent(p.id)}`} className="a-list-row">
+                  <Link href={`/admin/keys/${encodeURIComponent(p.productId)}`} className="a-list-row">
                     <span className="a-list-main">
-                      <b>{p.title}</b>
+                      <b>{p.label}</b>
                       <small>{p.category}</small>
                     </span>
                     <span className={`a-badge ${p.available === 0 ? "a-badge-bad" : "a-badge-warn"}`}>

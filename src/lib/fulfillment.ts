@@ -4,16 +4,22 @@ import { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { stripe } from "./stripe";
 import { formatEUR } from "./format";
+import { durationLabel } from "./durations";
+import { decodeCartMetadata, type CartMetaEntry } from "./cart-metadata";
 
 // Lieferung bezahlter Stripe-Checkout-Sessions über Prisma (SQLite).
 // - Idempotent über die eindeutige Order.stripeSessionId: Webhook und Erfolgsseite
 //   können beide aufrufen, es wird trotzdem nur einmal ausgeliefert.
-// - Alles in EINER Transaktion: Order, ein OrderItem pro Einheit, ein Key pro Item.
+// - Alles in EINER Transaktion: Order, ein OrderItem pro Einheit, ein Key pro Item –
+//   der Key kommt aus dem Pool der gekauften Laufzeit-Variante.
 // - Nach dem Commit wird der Käufer beim ersten Kauf zum "Customer" (customerSince).
 
 export interface FulfilledItem {
   id: string;
   productId: string;
+  variantId: string | null;
+  /** Laufzeit-Code (Snapshot), Anzeige über durationLabel(). */
+  duration: string;
   title: string;
   unitCents: number;
   key: string | null;
@@ -29,13 +35,6 @@ export interface FulfilledOrder {
   createdAt: Date;
   items: FulfilledItem[];
 }
-
-interface CartEntry {
-  productId: string;
-  quantity: number;
-}
-
-const MAX_UNITS_PER_LINE = 10;
 
 const orderInclude = {
   items: { include: { key: true }, orderBy: { id: "asc" } },
@@ -55,6 +54,8 @@ function toFulfilled(order: OrderWithItems): FulfilledOrder {
     items: order.items.map((i) => ({
       id: i.id,
       productId: i.productId,
+      variantId: i.variantId,
+      duration: i.duration,
       title: i.title,
       unitCents: i.unitCents,
       key: i.key?.value ?? null,
@@ -67,28 +68,10 @@ export async function findOrderByStripeSession(stripeSessionId: string): Promise
   return order ? toFulfilled(order) : null;
 }
 
-function parseCart(raw: string | undefined | null): CartEntry[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const merged = new Map<string, number>();
-    for (const entry of parsed) {
-      if (!entry || typeof entry !== "object") continue;
-      const productId = String((entry as Record<string, unknown>).productId ?? "");
-      const quantity = Math.floor(Number((entry as Record<string, unknown>).quantity) || 0);
-      if (!productId || quantity < 1) continue;
-      merged.set(productId, Math.min(MAX_UNITS_PER_LINE, (merged.get(productId) ?? 0) + quantity));
-    }
-    return Array.from(merged, ([productId, quantity]) => ({ productId, quantity }));
-  } catch {
-    return [];
-  }
-}
-
 /**
- * Tatsächlich bezahlte Stückpreise je Produkt aus den Stripe-Line-Items
- * (berücksichtigt z. B. Rabatte). Fällt bei Fehlern auf den DB-Preis zurück.
+ * Tatsächlich bezahlte Stückpreise aus den Stripe-Line-Items (berücksichtigt z. B. Rabatte),
+ * Schlüssel = variantId (bzw. "legacy:<productId>" bei Altsessions ohne variantId).
+ * Fällt bei Fehlern auf den DB-Preis der Variante zurück.
  */
 async function paidUnitPrices(sessionId: string): Promise<Map<string, number>> {
   const prices = new Map<string, number>();
@@ -100,12 +83,13 @@ async function paidUnitPrices(sessionId: string): Promise<Map<string, number>> {
     });
     for (const li of lineItems.data) {
       const product = li.price?.product;
-      const productId =
+      const meta =
         product && typeof product === "object" && !("deleted" in product && product.deleted)
-          ? (product as Stripe.Product).metadata?.productId
+          ? (product as Stripe.Product).metadata
           : undefined;
-      if (productId && li.quantity) {
-        prices.set(productId, Math.round(li.amount_total / li.quantity));
+      const key = meta?.variantId || (meta?.productId ? `legacy:${meta.productId}` : "");
+      if (key && li.quantity) {
+        prices.set(key, Math.round(li.amount_total / li.quantity));
       }
     }
   } catch (err) {
@@ -125,6 +109,37 @@ async function resolveUserId(metadataUserId: string | undefined): Promise<string
   return user?.id ?? null;
 }
 
+const variantInclude = { product: { select: { title: true } } } satisfies Prisma.ProductVariantInclude;
+type VariantWithProduct = Prisma.ProductVariantGetPayload<{ include: typeof variantInclude }>;
+
+/**
+ * Ordnet jedem Warenkorb-Eintrag seine Variante zu. Altsessions ohne variantId (vor Einführung
+ * der Laufzeiten erstellt) bekommen die Lifetime-Variante bzw. die einzige Variante des Produkts.
+ */
+async function resolveVariants(
+  cart: CartMetaEntry[]
+): Promise<{ entry: CartMetaEntry; variant: VariantWithProduct | null }[]> {
+  const ids = cart.map((c) => c.variantId).filter((v): v is string => !!v);
+  const legacyProductIds = cart.filter((c) => !c.variantId).map((c) => c.productId);
+  const [byIdRows, legacyRows] = await Promise.all([
+    ids.length ? db.productVariant.findMany({ where: { id: { in: ids } }, include: variantInclude }) : [],
+    legacyProductIds.length
+      ? db.productVariant.findMany({ where: { productId: { in: legacyProductIds } }, include: variantInclude })
+      : [],
+  ]);
+  const byId = new Map(byIdRows.map((v) => [v.id, v]));
+  return cart.map((entry) => {
+    if (entry.variantId) {
+      const v = byId.get(entry.variantId);
+      return { entry, variant: v && v.productId === entry.productId ? v : null };
+    }
+    const candidates = legacyRows.filter((v) => v.productId === entry.productId);
+    const variant =
+      candidates.find((v) => v.duration === "LIFETIME") ?? (candidates.length === 1 ? candidates[0] : null);
+    return { entry, variant };
+  });
+}
+
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
@@ -138,14 +153,10 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
   if (existing) return existing;
 
   const email = (session.customer_details?.email || session.customer_email || "").trim();
-  const cart = parseCart(session.metadata?.cart);
+  const cart = decodeCartMetadata(session.metadata);
   const userId = await resolveUserId(session.metadata?.userId || undefined);
   const unitPrices = await paidUnitPrices(session.id);
-
-  const products = await db.product.findMany({
-    where: { id: { in: cart.map((c) => c.productId) } },
-  });
-  const productMap = new Map(products.map((p) => [p.id, p]));
+  const resolved = await resolveVariants(cart);
 
   let created: OrderWithItems;
   try {
@@ -161,23 +172,30 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
       });
 
       let computedTotal = 0;
-      for (const entry of cart) {
-        const product = productMap.get(entry.productId);
-        if (!product) {
+      for (const { entry, variant } of resolved) {
+        if (!variant) {
           console.error(
-            `[fulfillment] ACHTUNG: Produkt "${entry.productId}" aus Session ${session.id} existiert nicht mehr – ${entry.quantity} Einheit(en) nicht ausgeliefert.`
+            `[fulfillment] ACHTUNG: Laufzeit-Variante "${entry.variantId ?? "(ohne)"}" von Produkt "${entry.productId}" aus Session ${session.id} existiert nicht mehr – ${entry.quantity} Einheit(en) nicht ausgeliefert.`
           );
           continue;
         }
-        const unitCents = unitPrices.get(product.id) ?? product.priceCents;
+        const priceKey = entry.variantId ?? `legacy:${entry.productId}`;
+        const unitCents = unitPrices.get(priceKey) ?? variant.priceCents;
         for (let i = 0; i < entry.quantity; i++) {
           const item = await tx.orderItem.create({
-            data: { orderId: order.id, productId: product.id, title: product.title, unitCents },
+            data: {
+              orderId: order.id,
+              productId: variant.productId,
+              variantId: variant.id,
+              duration: variant.duration,
+              title: variant.product.title,
+              unitCents,
+            },
           });
           computedTotal += unitCents;
 
           const key = await tx.licenseKey.findFirst({
-            where: { productId: product.id, orderItemId: null },
+            where: { variantId: variant.id, orderItemId: null },
             orderBy: { createdAt: "asc" },
             select: { id: true },
           });
@@ -189,7 +207,7 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
             if (claimed.count === 1) continue;
           }
           console.error(
-            `[fulfillment] AUSVERKAUFT: Kein freier Key für "${product.id}" (Bestellung ${order.id}, Session ${session.id}, Item ${item.id}). Bitte manuell nachliefern.`
+            `[fulfillment] AUSVERKAUFT: Kein freier Key für "${variant.productId}" · ${durationLabel(variant.duration)} (Bestellung ${order.id}, Session ${session.id}, Item ${item.id}). Bitte manuell nachliefern.`
           );
         }
       }
@@ -262,7 +280,10 @@ async function sendDeliveryEmail(order: FulfilledOrder): Promise<void> {
       auth: SMTP_USER ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
     });
     const body = order.items
-      .map((i) => `${i.title}: ${i.key ?? "wird nachgeliefert – bitte Support kontaktieren"}`)
+      .map(
+        (i) =>
+          `${i.title} · ${durationLabel(i.duration)}: ${i.key ?? "wird nachgeliefert – bitte Support kontaktieren"}`
+      )
       .join("\n");
     await transport.sendMail({
       from: SMTP_FROM || "shop@w0nder.eu",

@@ -7,6 +7,7 @@ import { setOrderStatus } from "@/lib/admin-actions";
 import ConfirmAction from "@/components/admin/ConfirmAction";
 import { OrderStatusBadge } from "@/components/admin/StatusBadge";
 import { safeDecode } from "@/components/admin/utils";
+import { durationLabel } from "@/lib/durations";
 
 type Props = { params: { id: string } };
 
@@ -107,6 +108,7 @@ export default async function OrderDetail({ params }: Props) {
             <thead>
               <tr>
                 <th>Artikel</th>
+                <th>Laufzeit</th>
                 <th>Gelieferter Key</th>
                 <th>Geliefert am</th>
                 <th className="r">Preis</th>
@@ -120,6 +122,7 @@ export default async function OrderDetail({ params }: Props) {
                     <br />
                     <small className="a-mono a-muted">{i.productId}</small>
                   </td>
+                  <td className="a-nowrap"><span className="a-badge a-badge-accent">{durationLabel(i.duration)}</span></td>
                   <td>{i.key ? <code className="a-key">{i.key.value}</code> : <span className="a-badge a-badge-warn">⚠ Kein Key zugewiesen</span>}</td>
                   <td className="a-nowrap a-num">{i.key?.deliveredAt ? formatDateTime(i.key.deliveredAt) : "–"}</td>
                   <td className="r a-num a-nowrap">{formatEUR(i.unitCents)}</td>
@@ -128,7 +131,7 @@ export default async function OrderDetail({ params }: Props) {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={3} className="r"><b>Gesamt</b></td>
+                <td colSpan={4} className="r"><b>Gesamt</b></td>
                 <td className="r a-num a-nowrap"><b>{formatEUR(order.totalCents)}</b></td>
               </tr>
             </tfoot>

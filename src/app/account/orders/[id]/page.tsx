@@ -7,6 +7,7 @@ import { formatDateTime, formatEUR } from "@/lib/format";
 import CopyKey from "@/components/account/CopyKey";
 import StatusPill from "@/components/account/StatusPill";
 import { shortId } from "@/components/account/OrderList";
+import { durationLabel } from "@/lib/durations";
 
 export const metadata: Metadata = { title: "Bestelldetails – w0nder.Market" };
 export const dynamic = "force-dynamic";
@@ -54,7 +55,8 @@ export default async function OrderDetailPage({ params }: { params: { id: string
             <li key={item.id} className="acc-item">
               <div className="acc-item-head">
                 <span>
-                  <span className="acc-muted">{i + 1}.</span> {item.title}
+                  <span className="acc-muted">{i + 1}.</span> {item.title}{" "}
+                  <span className="acc-duration">{durationLabel(item.duration)}</span>
                 </span>
                 <span className="acc-amount">{formatEUR(item.unitCents)}</span>
               </div>

@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { fulfillCheckoutSession, findOrderByStripeSession, type FulfilledOrder } from "@/lib/fulfillment";
 import ClearCart from "@/components/ClearCart";
 import SiteHeader from "@/components/SiteHeader";
+import { durationLabel } from "@/lib/durations";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,9 @@ export default async function SuccessPage({
               <div className="keybox">
                 {order.items.map((item) => (
                   <div className="krow" key={item.id}>
-                    <div className="kt">{item.title}</div>
+                    <div className="kt">
+                      {item.title} · <span className="kdur">{durationLabel(item.duration)}</span>
+                    </div>
                     <code>{item.key ?? "Wird nachgeliefert – bitte kontaktiere den Support."}</code>
                   </div>
                 ))}

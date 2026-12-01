@@ -10,3 +10,4 @@ data/app.db-journal
 prisma/data/
 *.db
 *.db-journal
+tsconfig.tsbuildinfo

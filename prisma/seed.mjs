@@ -1,8 +1,8 @@
 // w0nder.Market – Seed-Skript (idempotent, beliebig oft ausführbar).
 //   npm run db:seed
 //
-// 1. Legt die Start-Produkte an bzw. aktualisiert sie (IDs bleiben stabil).
-// 2. Legt Demo-Keys an – aber nur für Produkte, die noch GAR KEINE Keys haben.
+// 1. Legt die Start-Produkte und ihre Laufzeit-Varianten an bzw. aktualisiert sie (IDs bleiben stabil).
+// 2. Legt Demo-Keys an – aber nur für Varianten (Laufzeiten), die noch GAR KEINE Keys haben.
 // 3. Legt den Admin-User aus ADMIN_EMAIL / ADMIN_PASSWORD an bzw. aktualisiert ihn.
 
 import { readFileSync, existsSync } from "node:fs";
@@ -41,13 +41,38 @@ loadEnvFile(".env");
 
 const db = new PrismaClient();
 
+// Laufzeiten – muss zu src/lib/durations.ts passen (Seed läuft als reines Node-Skript ohne TS).
+const DURATIONS = ["3D", "1W", "1M", "LIFETIME"];
+const MOD_MENU_CATEGORY = "Mod-Menüs";
+
+// Preisstaffel für Mod-Menüs, abgeleitet vom Lifetime-Preis (= bisheriger Produktpreis).
+const PRICE_LADDER = { "3D": 0.15, "1W": 0.25, "1M": 0.45, LIFETIME: 1 };
+
+/** Rundet einen Cent-Betrag auf den nächstgelegenen Preis mit Endung ,49 oder ,99 (mind. 0,99 €). */
+function roundToPricePoint(cents) {
+  const euros = Math.floor(cents / 100);
+  const candidates = [(euros - 1) * 100 + 99, euros * 100 + 49, euros * 100 + 99].filter((c) => c >= 99);
+  if (candidates.length === 0) return 99;
+  return candidates.reduce((best, c) => (Math.abs(c - cents) < Math.abs(best - cents) ? c : best));
+}
+
+/** Varianten eines Produkts: Mod-Menüs alle vier Laufzeiten, Accounts nur Lifetime. */
+function variantsFor(p) {
+  if (p.category !== MOD_MENU_CATEGORY) return [{ duration: "LIFETIME", priceCents: p.lifetimeCents }];
+  return DURATIONS.map((duration) => ({
+    duration,
+    priceCents:
+      duration === "LIFETIME" ? p.lifetimeCents : roundToPricePoint(p.lifetimeCents * PRICE_LADDER[duration]),
+  }));
+}
+
 const PRODUCTS = [
   {
     id: "mc-full",
     category: "Gaming-Accounts",
     title: "Minecraft Java – Full Access",
     subtitle: "Umbenennbar, Original-E-Mail",
-    priceCents: 2490,
+    lifetimeCents: 2490,
     color: "#1f8a4c",
     badge: "Bestseller",
     features: [
@@ -62,7 +87,7 @@ const PRODUCTS = [
     category: "Gaming-Accounts",
     title: "Valorant – Voll-Account",
     subtitle: "Viele Skins & Agenten, EU",
-    priceCents: 5900,
+    lifetimeCents: 5900,
     color: "#c23850",
     badge: "Premium",
     features: [
@@ -77,7 +102,7 @@ const PRODUCTS = [
     category: "Gaming-Accounts",
     title: "Fortnite – OG-Account",
     subtitle: "Seltene Skins, rare Items",
-    priceCents: 7900,
+    lifetimeCents: 7900,
     color: "#5b4bd6",
     badge: "Selten",
     features: ["Seltene OG-Skins", "Hoher Account-Level", "E-Mail änderbar", "Vollständige Übergabe"],
@@ -87,7 +112,7 @@ const PRODUCTS = [
     category: "Gaming-Accounts",
     title: "Steam – Games-Bundle",
     subtitle: "10+ Titel, hohes Level",
-    priceCents: 4900,
+    lifetimeCents: 4900,
     color: "#24507a",
     badge: null,
     features: [
@@ -98,72 +123,76 @@ const PRODUCTS = [
     ],
   },
   {
-    id: "mm-gta",
+    id: "demo-lizenz-a",
     category: "Mod-Menüs",
-    title: "GTA V – Mod Menü (Lifetime)",
-    subtitle: "PC, Solo & Online",
-    priceCents: 2990,
+    title: "Beispiel-Lizenz A",
+    subtitle: "Platzhalter – im Admin-Panel ersetzen",
+    lifetimeCents: 2990,
     color: "#0f766e",
-    badge: "Top",
-    features: [
-      "Lifetime-Lizenz an deine HWID",
-      "Regelmäßige Updates",
-      "Sofort-Freischaltung per Key",
-      "Discord-Support",
-    ],
+    badge: "Demo",
+    features: ["Laufzeit wählbar: 3 Tage bis Lifetime", "Sofort-Freischaltung per Key", "Platzhaltertext"],
   },
   {
-    id: "mm-rust",
+    id: "demo-lizenz-b",
     category: "Mod-Menüs",
-    title: "Rust – Tool (30 Tage)",
-    subtitle: "PC, monatliche Lizenz",
-    priceCents: 1750,
+    title: "Beispiel-Lizenz B",
+    subtitle: "Platzhalter – im Admin-Panel ersetzen",
+    lifetimeCents: 1750,
     color: "#9a3412",
     badge: null,
-    features: ["30-Tage-Lizenz", "HWID-gebunden", "Key-Sofortlieferung", "Update-Garantie im Zeitraum"],
+    features: ["Laufzeit wählbar: 3 Tage bis Lifetime", "Key-Sofortlieferung", "Platzhaltertext"],
   },
   {
-    id: "mm-wz",
+    id: "demo-lizenz-c",
     category: "Mod-Menüs",
-    title: "Warzone – Menü (7 Tage)",
-    subtitle: "PC, Testlizenz",
-    priceCents: 990,
+    title: "Beispiel-Lizenz C",
+    subtitle: "Platzhalter – im Admin-Panel ersetzen",
+    lifetimeCents: 990,
     color: "#1e40af",
-    badge: "Einsteiger",
-    features: ["7-Tage-Testlizenz", "Sofort-Key per Dashboard", "HWID-gebunden", "Einfache Einrichtung"],
+    badge: null,
+    features: ["Laufzeit wählbar: 3 Tage bis Lifetime", "Key-Sofortlieferung", "Platzhaltertext"],
   },
   {
-    id: "mm-fivem",
+    id: "demo-lizenz-d",
     category: "Mod-Menüs",
-    title: "FiveM – Menü (Lifetime)",
-    subtitle: "PC, Singleplayer-Tools",
-    priceCents: 3400,
+    title: "Beispiel-Lizenz D",
+    subtitle: "Platzhalter – im Admin-Panel ersetzen",
+    lifetimeCents: 3400,
     color: "#6d28d9",
     badge: null,
-    features: ["Lifetime-Lizenz", "HWID-gebunden", "Key-Sofortlieferung", "Regelmäßige Updates"],
+    features: ["Laufzeit wählbar: 3 Tage bis Lifetime", "Key-Sofortlieferung", "Platzhaltertext"],
   },
 ];
 
-// Demo-Keys (ehemals data/keys.json). Nur zum Testen – vor dem Live-Betrieb im
-// Admin-Panel löschen und durch echte Keys/Zugangsdaten ersetzen.
-const DEMO_KEYS = {
+// Demo-Keys. Nur zum Testen – vor dem Live-Betrieb im Admin-Panel löschen und durch
+// echte Keys/Zugangsdaten ersetzen.
+// - Accounts: Keys landen im Lifetime-Pool.
+// - Mod-Menüs: je Laufzeit 2 Keys, Basis-Key + Laufzeit-Suffix (z. B. DEMO-A-0001-1M).
+const DEMO_ACCOUNT_KEYS = {
   "mc-full": ["MC-DEMO-AAAA-1111", "MC-DEMO-BBBB-2222"],
   "val-full": ["VAL-DEMO-CCCC-3333"],
   "ft-og": ["FT-DEMO-DDDD-4444"],
   "steam-bundle": ["STEAM-DEMO-EEEE-5555"],
-  "mm-gta": ["GTA-DEMO-FFFF-6666", "GTA-DEMO-GGGG-7777", "GTA-DEMO-HHHH-8888"],
-  "mm-rust": ["RUST-DEMO-IIII-9999"],
-  "mm-wz": ["WZ-DEMO-JJJJ-0000"],
-  "mm-fivem": ["FIVEM-DEMO-KKKK-1212"],
+};
+const DEMO_MOD_MENU_BASE_KEYS = {
+  "demo-lizenz-a": ["DEMO-A-0001", "DEMO-A-0002"],
+  "demo-lizenz-b": ["DEMO-B-0001", "DEMO-B-0002"],
+  "demo-lizenz-c": ["DEMO-C-0001", "DEMO-C-0002"],
+  "demo-lizenz-d": ["DEMO-D-0001", "DEMO-D-0002"],
 };
 
+function demoKeysFor(productId, duration) {
+  if (DEMO_ACCOUNT_KEYS[productId]) return duration === "LIFETIME" ? DEMO_ACCOUNT_KEYS[productId] : [];
+  return (DEMO_MOD_MENU_BASE_KEYS[productId] ?? []).map((base) => `${base}-${duration}`);
+}
+
 async function seedProducts() {
+  let variantCount = 0;
   for (const [index, p] of PRODUCTS.entries()) {
     const data = {
       category: p.category,
       title: p.title,
       subtitle: p.subtitle,
-      priceCents: p.priceCents,
       color: p.color,
       badge: p.badge,
       features: JSON.stringify(p.features),
@@ -176,21 +205,39 @@ async function seedProducts() {
       create: { id: p.id, active: true, ...data },
       update: data,
     });
+
+    // Varianten: Preis wird aktualisiert, "active" bleibt beim Update unangetastet.
+    for (const v of variantsFor(p)) {
+      await db.productVariant.upsert({
+        where: { productId_duration: { productId: p.id, duration: v.duration } },
+        create: { productId: p.id, duration: v.duration, priceCents: v.priceCents, active: true },
+        update: { priceCents: v.priceCents },
+      });
+      variantCount++;
+    }
   }
-  console.log(`[seed] Produkte: ${PRODUCTS.length} angelegt/aktualisiert.`);
+  console.log(`[seed] Produkte: ${PRODUCTS.length} angelegt/aktualisiert, ${variantCount} Laufzeit-Varianten.`);
 }
 
 async function seedKeys() {
   let inserted = 0;
-  for (const [productId, values] of Object.entries(DEMO_KEYS)) {
-    const existing = await db.licenseKey.count({ where: { productId } });
+  const variants = await db.productVariant.findMany({
+    where: { productId: { in: PRODUCTS.map((p) => p.id) } },
+    select: { id: true, productId: true, duration: true },
+  });
+  for (const v of variants) {
+    const values = demoKeysFor(v.productId, v.duration);
+    if (values.length === 0) continue;
+    const existing = await db.licenseKey.count({ where: { variantId: v.id } });
     if (existing > 0) {
-      console.log(`[seed] Keys: ${productId} hat bereits ${existing} Key(s) – übersprungen.`);
+      console.log(`[seed] Keys: ${v.productId} · ${v.duration} hat bereits ${existing} Key(s) – übersprungen.`);
       continue;
     }
-    await db.licenseKey.createMany({ data: values.map((value) => ({ productId, value })) });
+    await db.licenseKey.createMany({
+      data: values.map((value) => ({ productId: v.productId, variantId: v.id, value })),
+    });
     inserted += values.length;
-    console.log(`[seed] Keys: ${values.length} Demo-Key(s) für ${productId} angelegt.`);
+    console.log(`[seed] Keys: ${values.length} Demo-Key(s) für ${v.productId} · ${v.duration} angelegt.`);
   }
   console.log(`[seed] Keys: ${inserted} Demo-Key(s) insgesamt neu angelegt.`);
 }

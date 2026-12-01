@@ -6,7 +6,8 @@ import { formatDateTime, parseFeatures } from "@/lib/format";
 import { deleteProduct } from "@/lib/admin-actions";
 import ProductForm from "@/components/admin/ProductForm";
 import ConfirmAction from "@/components/admin/ConfirmAction";
-import { centsToInput, firstParam, safeDecode } from "@/components/admin/utils";
+import { firstParam, safeDecode, variantFormValues } from "@/components/admin/utils";
+import { getAvailableKeyCountsByVariant } from "@/lib/products";
 
 type Props = {
   params: { id: string };
@@ -17,11 +18,18 @@ export default async function EditProduct({ params, searchParams }: Props) {
   await requireAdmin();
   const id = safeDecode(params.id);
   const [product, cats, available] = await Promise.all([
-    db.product.findUnique({ where: { id }, include: { _count: { select: { orderItems: true, keys: true } } } }),
+    db.product.findUnique({
+      where: { id },
+      include: {
+        _count: { select: { orderItems: true, keys: true } },
+        variants: { include: { _count: { select: { keys: true, orderItems: true } } } },
+      },
+    }),
     db.product.findMany({ distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } }),
     db.licenseKey.count({ where: { productId: id, orderItemId: null } }),
   ]);
   if (!product) notFound();
+  const availableByVariant = await getAvailableKeyCountsByVariant(product.variants.map((v) => v.id));
 
   const created = firstParam(searchParams.created) === "1";
   const sold = product._count.orderItems;
@@ -49,7 +57,7 @@ export default async function EditProduct({ params, searchParams }: Props) {
             category: product.category,
             title: product.title,
             subtitle: product.subtitle,
-            price: centsToInput(product.priceCents),
+            variants: variantFormValues(product.variants, availableByVariant),
             color: /^#[0-9a-fA-F]{6}$/.test(product.color) ? product.color : "#3b82f6",
             badge: product.badge ?? "",
             features: parseFeatures(product.features).join("\n"),

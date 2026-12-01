@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
+import { DURATIONS, durationLabel, type DurationCode } from "@/lib/durations";
 
 // Server Actions des Admin-Panels. Jede Action prüft zuerst requireAdmin().
 
@@ -47,7 +49,6 @@ type ProductInput = {
   category: string;
   title: string;
   subtitle: string;
-  priceCents: number;
   color: string;
   badge: string | null;
   features: string;
@@ -59,7 +60,6 @@ function readProductInput(fd: FormData): { data?: ProductInput; error?: string }
   const category = str(fd, "category");
   const title = str(fd, "title");
   const subtitle = str(fd, "subtitle");
-  const priceRaw = str(fd, "price");
   const color = str(fd, "color") || "#3b82f6";
   const badge = str(fd, "badge");
   const featuresRaw = typeof fd.get("features") === "string" ? (fd.get("features") as string) : "";
@@ -70,10 +70,6 @@ function readProductInput(fd: FormData): { data?: ProductInput; error?: string }
   if (!title) return { error: "Bitte einen Titel angeben." };
   if (title.length > 120) return { error: "Der Titel darf höchstens 120 Zeichen lang sein." };
   if (subtitle.length > 240) return { error: "Der Untertitel darf höchstens 240 Zeichen lang sein." };
-
-  const priceCents = parsePriceToCents(priceRaw);
-  if (priceCents === null) return { error: "Ungültiger Preis. Beispiel: 12,99" };
-  if (priceCents < 50) return { error: "Der Preis muss mindestens 0,50 € betragen (Stripe-Minimum)." };
 
   if (!HEX_RE.test(color)) return { error: "Ungültige Farbe. Erwartet wird z. B. #3b82f6." };
   if (badge.length > 30) return { error: "Das Badge darf höchstens 30 Zeichen lang sein." };
@@ -92,7 +88,6 @@ function readProductInput(fd: FormData): { data?: ProductInput; error?: string }
       category,
       title,
       subtitle,
-      priceCents,
       color: color.toLowerCase(),
       badge: badge || null,
       features: JSON.stringify(features),
@@ -100,6 +95,77 @@ function readProductInput(fd: FormData): { data?: ProductInput; error?: string }
       sortOrder,
     },
   };
+}
+
+/* ───────────── Laufzeit-Varianten ───────────── */
+
+type VariantInput = {
+  duration: DurationCode;
+  offered: boolean;
+  priceCents: number;
+  active: boolean;
+};
+
+/**
+ * Liest den Varianten-Abschnitt des Produktformulars. Feldnamen je Laufzeit:
+ * variant_<CODE>_offered (Checkbox), variant_<CODE>_price, variant_<CODE>_active (Checkbox).
+ */
+function readVariantInput(fd: FormData): { data?: VariantInput[]; error?: string } {
+  const out: VariantInput[] = [];
+  for (const duration of DURATIONS) {
+    const offered = fd.get(`variant_${duration}_offered`) === "on";
+    const active = fd.get(`variant_${duration}_active`) === "on";
+    if (!offered) {
+      out.push({ duration, offered, priceCents: 0, active: false });
+      continue;
+    }
+    const label = durationLabel(duration);
+    const priceCents = parsePriceToCents(str(fd, `variant_${duration}_price`));
+    if (priceCents === null) return { error: `Ungültiger Preis für „${label}“. Beispiel: 12,99` };
+    if (priceCents < 50) {
+      return { error: `Der Preis für „${label}“ muss mindestens 0,50 € betragen (Stripe-Minimum).` };
+    }
+    out.push({ duration, offered, priceCents, active });
+  }
+  if (!out.some((v) => v.offered)) return { error: "Bitte mindestens eine Laufzeit anbieten." };
+  return { data: out };
+}
+
+/**
+ * Upsert der Varianten eines Produkts. Nicht mehr angebotene Varianten werden gelöscht –
+ * außer sie haben Keys oder Bestellungen, dann werden sie nur deaktiviert.
+ * Gibt die Anzeigenamen der nur deaktivierten Laufzeiten zurück.
+ */
+async function saveVariants(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  inputs: VariantInput[]
+): Promise<string[]> {
+  const existing = await tx.productVariant.findMany({
+    where: { productId },
+    select: { id: true, duration: true, _count: { select: { keys: true, orderItems: true } } },
+  });
+  const byDuration = new Map(existing.map((v) => [v.duration, v]));
+  const keptInactive: string[] = [];
+
+  for (const input of inputs) {
+    const current = byDuration.get(input.duration);
+    if (input.offered) {
+      await tx.productVariant.upsert({
+        where: { productId_duration: { productId, duration: input.duration } },
+        create: { productId, duration: input.duration, priceCents: input.priceCents, active: input.active },
+        update: { priceCents: input.priceCents, active: input.active },
+      });
+    } else if (current) {
+      if (current._count.keys > 0 || current._count.orderItems > 0) {
+        await tx.productVariant.update({ where: { id: current.id }, data: { active: false } });
+        keptInactive.push(durationLabel(input.duration));
+      } else {
+        await tx.productVariant.delete({ where: { id: current.id } });
+      }
+    }
+  }
+  return keptInactive;
 }
 
 /* ───────────── Produkte ───────────── */
@@ -113,11 +179,18 @@ export async function createProduct(_prev: ActionState, fd: FormData): Promise<A
   }
   const parsed = readProductInput(fd);
   if (!parsed.data) return fail(parsed.error ?? "Ungültige Eingabe.");
+  const variants = readVariantInput(fd);
+  if (!variants.data) return fail(variants.error ?? "Ungültige Laufzeiten.");
 
   const exists = await db.product.findUnique({ where: { id }, select: { id: true } });
   if (exists) return fail(`Ein Produkt mit der ID „${id}“ existiert bereits.`);
 
-  await db.product.create({ data: { id, ...parsed.data } });
+  const productData = parsed.data;
+  const variantData = variants.data;
+  await db.$transaction(async (tx) => {
+    await tx.product.create({ data: { id, ...productData } });
+    await saveVariants(tx, id, variantData);
+  });
   revalidateAdmin();
   revalidateShop();
   redirect(`/admin/products/${encodeURIComponent(id)}?created=1`);
@@ -128,13 +201,26 @@ export async function updateProduct(_prev: ActionState, fd: FormData): Promise<A
   const id = str(fd, "id");
   const parsed = readProductInput(fd);
   if (!parsed.data) return fail(parsed.error ?? "Ungültige Eingabe.");
+  const variants = readVariantInput(fd);
+  if (!variants.data) return fail(variants.error ?? "Ungültige Laufzeiten.");
 
   const exists = await db.product.findUnique({ where: { id }, select: { id: true } });
   if (!exists) return fail("Produkt nicht gefunden.");
 
-  await db.product.update({ where: { id }, data: parsed.data });
+  const productData = parsed.data;
+  const variantData = variants.data;
+  const keptInactive = await db.$transaction(async (tx) => {
+    await tx.product.update({ where: { id }, data: productData });
+    return saveVariants(tx, id, variantData);
+  });
   revalidateAdmin();
   revalidateShop();
+  if (keptInactive.length > 0) {
+    return done(
+      `Änderungen gespeichert. ${keptInactive.join(", ")}: nicht gelöscht, sondern deaktiviert, ` +
+        "weil bereits Keys oder Bestellungen zu dieser Laufzeit existieren."
+    );
+  }
   return done("Änderungen gespeichert.");
 }
 
@@ -179,10 +265,17 @@ export async function deleteProduct(_prev: ActionState, fd: FormData): Promise<A
 export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAdmin();
   const productId = str(fd, "productId");
+  const variantId = str(fd, "variantId");
   const raw = typeof fd.get("keys") === "string" ? (fd.get("keys") as string) : "";
 
   const product = await db.product.findUnique({ where: { id: productId }, select: { id: true } });
   if (!product) return fail("Produkt nicht gefunden.");
+  if (!variantId) return fail("Bitte eine Laufzeit auswählen.");
+  const variant = await db.productVariant.findUnique({
+    where: { id: variantId },
+    select: { productId: true, duration: true },
+  });
+  if (!variant || variant.productId !== productId) return fail("Ungültige Laufzeit für dieses Produkt.");
 
   const lines = raw
     .split(/\r?\n/)
@@ -192,7 +285,8 @@ export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionS
   if (lines.length > 5000) return fail("Höchstens 5000 Keys pro Durchgang.");
   if (lines.some((l) => l.length > 2000)) return fail("Ein Key darf höchstens 2000 Zeichen lang sein.");
 
-  // Duplikate gegen den gesamten Pool des Produkts (inkl. bereits gelieferter Keys) prüfen.
+  // Duplikate gegen den gesamten Pool des Produkts über alle Laufzeiten
+  // (inkl. bereits gelieferter Keys) prüfen.
   const existing = await db.licenseKey.findMany({
     where: { productId, value: { in: lines } },
     select: { value: true },
@@ -210,12 +304,12 @@ export async function addKeys(_prev: ActionState, fd: FormData): Promise<ActionS
   }
 
   if (fresh.length > 0) {
-    await db.licenseKey.createMany({ data: fresh.map((value) => ({ productId, value })) });
+    await db.licenseKey.createMany({ data: fresh.map((value) => ({ productId, variantId, value })) });
   }
   revalidateAdmin();
   revalidateShop();
 
-  const addedTxt = `${fresh.length} ${fresh.length === 1 ? "Key" : "Keys"} hinzugefügt`;
+  const addedTxt = `${fresh.length} ${fresh.length === 1 ? "Key" : "Keys"} für „${durationLabel(variant.duration)}“ hinzugefügt`;
   const skippedTxt = skipped > 0 ? `, ${skipped} ${skipped === 1 ? "Duplikat" : "Duplikate"} übersprungen` : "";
   return { ok: fresh.length > 0, message: `${addedTxt}${skippedTxt}.` };
 }

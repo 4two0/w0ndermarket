@@ -3,15 +3,29 @@
 import { useState } from "react";
 import { useFormState } from "react-dom";
 import { createProduct, updateProduct } from "@/lib/admin-actions";
+import { DURATIONS, DURATION_LABELS, defaultDurationsFor, type DurationCode } from "@/lib/durations";
 import FormMessage from "./FormMessage";
 import SubmitButton from "./SubmitButton";
+
+/** Eine Zeile im Laufzeiten-Abschnitt (eine pro Laufzeit, immer alle vier). */
+export type VariantFormValue = {
+  duration: DurationCode;
+  /** Variante existiert bzw. soll angeboten werden. */
+  offered: boolean;
+  price: string;
+  active: boolean;
+  /** Freie bzw. gesamte Keys und Verkäufe – bestimmen, ob Entfernen nur deaktiviert. */
+  availableKeys: number;
+  totalKeys: number;
+  sold: number;
+};
 
 export type ProductFormValues = {
   id: string;
   category: string;
   title: string;
   subtitle: string;
-  price: string;
+  variants: VariantFormValue[];
   color: string;
   badge: string;
   features: string;
@@ -31,6 +45,25 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
   const [color, setColor] = useState(initial.color);
   const [title, setTitle] = useState(initial.title);
   const [badge, setBadge] = useState(initial.badge);
+  const [variants, setVariants] = useState<VariantFormValue[]>(initial.variants);
+  // Beim Anlegen: Standard-Laufzeiten folgen der Kategorie, bis der Admin selbst etwas ändert.
+  const [variantsTouched, setVariantsTouched] = useState(mode === "edit");
+
+  function updateVariant(duration: DurationCode, patch: Partial<VariantFormValue>) {
+    setVariantsTouched(true);
+    setVariants((list) => list.map((v) => (v.duration === duration ? { ...v, ...patch } : v)));
+  }
+
+  function onCategoryChange(category: string) {
+    if (variantsTouched) return;
+    const defaults = defaultDurationsFor(category);
+    setVariants((list) =>
+      list.map((v) => {
+        const on = defaults.includes(v.duration);
+        return { ...v, offered: on, active: on ? true : v.active };
+      })
+    );
+  }
   const shown = state ?? (notice ? { ok: true, message: notice } : null);
 
   return (
@@ -63,7 +96,7 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
 
         <label className="a-field">
           <span>Kategorie *</span>
-          <input name="category" className="a-input" list="a-categories" defaultValue={initial.category} required maxLength={60} placeholder="z. B. Mod-Menüs" />
+          <input name="category" className="a-input" list="a-categories" defaultValue={initial.category} onChange={(e) => onCategoryChange(e.target.value)} required maxLength={60} placeholder="z. B. Mod-Menüs" />
           <datalist id="a-categories">
             {categories.map((c) => (
               <option key={c} value={c} />
@@ -81,13 +114,68 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
           <input name="subtitle" className="a-input" defaultValue={initial.subtitle} maxLength={240} />
         </label>
 
-        <label className="a-field">
-          <span>Preis in EUR *</span>
-          <div className="a-input-affix">
-            <input name="price" className="a-input a-num" defaultValue={initial.price} required inputMode="decimal" placeholder="12,99" pattern="\d{1,7}([.,]\d{1,2})?" />
-            <span aria-hidden="true">€</span>
+        <fieldset className="a-variants a-span-2">
+          <legend>Laufzeiten &amp; Preise *</legend>
+          <small className="a-hint">
+            Jede Laufzeit hat einen eigenen Preis und einen eigenen Key-Pool. Mindestens eine Laufzeit anbieten.
+            Laufzeiten mit Keys oder Bestellungen werden beim Entfernen nur deaktiviert.
+          </small>
+          <div className="a-variant-rows">
+            {DURATIONS.map((code) => {
+              const v = variants.find((x) => x.duration === code)!;
+              const label = DURATION_LABELS[code];
+              const locked = v.totalKeys > 0 || v.sold > 0;
+              return (
+                <div key={code} className={`a-variant-row${v.offered ? "" : " is-off"}`}>
+                  <label className="a-check a-variant-name">
+                    <input
+                      type="checkbox"
+                      name={`variant_${code}_offered`}
+                      checked={v.offered}
+                      onChange={(e) => updateVariant(code, { offered: e.target.checked })}
+                    />
+                    <span>
+                      {label}
+                      <small className="a-hint a-variant-sub">angeboten</small>
+                    </span>
+                  </label>
+                  <div className="a-field a-variant-price">
+                    <div className="a-input-affix">
+                      <input
+                        name={`variant_${code}_price`}
+                        className="a-input a-num"
+                        value={v.price}
+                        onChange={(e) => updateVariant(code, { price: e.target.value })}
+                        required={v.offered}
+                        disabled={!v.offered}
+                        inputMode="decimal"
+                        placeholder="12,99"
+                        pattern="\d{1,7}([.,]\d{1,2})?"
+                        aria-label={`Preis ${label} in EUR`}
+                      />
+                      <span aria-hidden="true">€</span>
+                    </div>
+                  </div>
+                  <label className="a-check a-variant-active">
+                    <input
+                      type="checkbox"
+                      name={`variant_${code}_active`}
+                      checked={v.active}
+                      disabled={!v.offered}
+                      onChange={(e) => updateVariant(code, { active: e.target.checked })}
+                    />
+                    <span>aktiv</span>
+                  </label>
+                  <small className="a-hint a-variant-meta">
+                    {mode === "edit" && (v.offered || locked)
+                      ? `${v.availableKeys} frei · ${v.sold}× verkauft${!v.offered && locked ? " · wird nur deaktiviert" : ""}`
+                      : ""}
+                  </small>
+                </div>
+              );
+            })}
           </div>
-        </label>
+        </fieldset>
 
         <label className="a-field">
           <span>Sortierung</span>
