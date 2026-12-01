@@ -274,12 +274,13 @@ body { display: flex; flex-direction: column; }
 @keyframes accentGlow { 0%,100% { text-shadow: 0 0 20px rgba(34,211,238,.3); } 50% { text-shadow: 0 0 34px rgba(34,211,238,.6), 0 0 54px rgba(34,211,238,.25); } }
 .hero-sub { color: var(--muted); max-width: 56ch; margin: 16px auto 26px; font-size: clamp(1rem, 2.4vw, 1.1rem); }
 .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
-/* Primär-CTA: pulsierender Glow + durchziehender Licht-Reflex. */
-.hero-cta .cta { position: relative; overflow: hidden; animation: ctaGlow 3s ease-in-out infinite; }
-.hero-cta .cta::after { content: ""; position: absolute; top: 0; left: -120%; width: 55%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent); transform: skewX(-18deg); animation: ctaShine 4.2s ease-in-out infinite; }
+/* Primär-CTA: nur ein dezenter, seltener Licht-Reflex (kein pulsierendes Blinken). */
+.hero-cta .cta { position: relative; overflow: hidden; }
+.hero-cta .cta::after { content: ""; position: absolute; top: 0; left: -130%; width: 50%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.32), transparent); transform: skewX(-18deg); animation: ctaShine 9s ease-in-out infinite; }
 .hero-cta .cta > * { position: relative; z-index: 1; }
-@keyframes ctaGlow { 0%,100% { box-shadow: 0 8px 26px -10px var(--accent), inset 0 1px 0 rgba(255,255,255,.35); } 50% { box-shadow: 0 10px 34px -8px var(--accent), 0 0 24px -4px var(--accent-2), inset 0 1px 0 rgba(255,255,255,.45); } }
-@keyframes ctaShine { 0% { left: -120%; } 55%,100% { left: 160%; } }
+.hero-cta .cta:hover { filter: brightness(1.08); box-shadow: 0 10px 34px -8px var(--accent), 0 0 20px -6px var(--accent-2), inset 0 1px 0 rgba(255,255,255,.4); }
+/* Reflex zieht einmal durch und pausiert dann lange – kein Hin-und-Her. */
+@keyframes ctaShine { 0% { left: -130%; } 18%,100% { left: 170%; } }
 
 .trust-row { list-style: none; margin: 30px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .trust { display: inline-flex; align-items: center; gap: 10px; background: rgba(16,19,31,.7); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; text-align: left; backdrop-filter: blur(6px); }
