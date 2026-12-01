@@ -10,6 +10,7 @@ import { useDurationLabel, useFormat, useLocale, useT } from "@/lib/i18n/client"
 import { INTL_TAGS } from "@/lib/i18n/config";
 import { CART_STORAGE_KEY, LEGACY_CART_STORAGE_KEY } from "@/lib/cart-storage";
 import SiteHeader, { type HeaderUser } from "./SiteHeader";
+import WishlistButton from "./WishlistButton";
 
 /** Eine Warenkorb-Zeile = ein Produkt in einer Laufzeit. */
 interface CartLine {
@@ -35,6 +36,10 @@ interface ShopProps {
   discordInvite?: string;
   /** Guthaben des angemeldeten Nutzers in Cent (für die „Guthaben einsetzen"-Option). */
   balanceCents?: number;
+  /** Produkt-IDs auf der Merkliste des Nutzers (Herz-Status auf den Karten). */
+  wishlisted?: string[];
+  /** Produkt-IDs der Bestseller (für das „Bestseller"-Badge). */
+  bestsellerIds?: string[];
 }
 
 interface VariantRef {
@@ -141,7 +146,16 @@ function loadCart(
   return { cart, changed };
 }
 
-export default function Shop({ products, user, hero, sections, discordInvite, balanceCents = 0 }: ShopProps) {
+export default function Shop({
+  products,
+  user,
+  hero,
+  sections,
+  discordInvite,
+  balanceCents = 0,
+  wishlisted = [],
+  bestsellerIds = [],
+}: ShopProps) {
   const t = useT("shop");
   const tc = useT("common");
   const tw = useT("wallet");
@@ -194,6 +208,8 @@ export default function Shop({ products, user, hero, sections, discordInvite, ba
   }, [cart, cartLoaded]);
 
   const cats = useMemo(() => Array.from(new Set(products.map((p) => p.cat))), [products]);
+  const wishSet = useMemo(() => new Set(wishlisted), [wishlisted]);
+  const bestSet = useMemo(() => new Set(bestsellerIds), [bestsellerIds]);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -379,6 +395,10 @@ export default function Shop({ products, user, hero, sections, discordInvite, ba
                       }
                     >
                       {p.badge && <span className="tag">{p.badge}</span>}
+                      {bestSet.has(p.id) && <span className="tag tag-bestseller">{t("badges.bestseller")}</span>}
+                      <span className="card-wish">
+                        <WishlistButton productId={p.id} initialInList={wishSet.has(p.id)} loggedIn={!!user} />
+                      </span>
                       {p.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img className="thumb-img" src={p.imageUrl} alt="" loading="lazy" />

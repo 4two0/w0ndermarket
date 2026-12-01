@@ -70,6 +70,18 @@ const de = {
     discord: "Discord",
     rights: "© {year} w0nder.Market · Alle Rechte vorbehalten",
   },
+  theme: {
+    toLight: "Zum hellen Design wechseln",
+    toDark: "Zum dunklen Design wechseln",
+  },
+  cookie: {
+    text: "Wir verwenden nur technisch notwendige Cookies, damit der Shop funktioniert. Details in der Datenschutzerklärung.",
+    accept: "Verstanden",
+    privacy: "Datenschutz",
+  },
+  social: {
+    justSold: "wurde gerade gekauft",
+  },
 };
 
 const en: typeof de = {
@@ -139,6 +151,18 @@ const en: typeof de = {
     discord: "Discord",
     rights: "© {year} w0nder.Market · All rights reserved",
   },
+  theme: {
+    toLight: "Switch to light theme",
+    toDark: "Switch to dark theme",
+  },
+  cookie: {
+    text: "We only use technically necessary cookies so the shop works. Details in the privacy policy.",
+    accept: "Got it",
+    privacy: "Privacy",
+  },
+  social: {
+    justSold: "was just purchased",
+  },
 };
 
 const fr: typeof de = {
@@ -207,6 +231,18 @@ const fr: typeof de = {
     faq: "FAQ",
     discord: "Discord",
     rights: "© {year} w0nder.Market · Tous droits réservés",
+  },
+  theme: {
+    toLight: "Passer au thème clair",
+    toDark: "Passer au thème sombre",
+  },
+  cookie: {
+    text: "Nous n'utilisons que des cookies techniquement nécessaires au fonctionnement de la boutique. Détails dans la politique de confidentialité.",
+    accept: "Compris",
+    privacy: "Confidentialité",
+  },
+  social: {
+    justSold: "vient d'être acheté",
   },
 };
 

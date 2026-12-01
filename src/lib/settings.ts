@@ -17,6 +17,7 @@ export const SETTING_KEYS = {
   referralFriendCents: "referral.friend_cents", // Rabatt/Guthaben für Geworbene (Cent)
   lowStockThreshold: "stock.low_threshold", // Anzahl, ab der gewarnt wird
   tierThresholds: "tiers.thresholds", // JSON [{name,minSpentCents,percentOff}]
+  socialProofEnabled: "socialproof.enabled", // "1" | "0" – „Zuletzt verkauft"-Hinweise
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
@@ -33,6 +34,7 @@ const DEFAULTS: Record<string, string> = {
   [SETTING_KEYS.referralRewardCents]: "0",
   [SETTING_KEYS.referralFriendCents]: "0",
   [SETTING_KEYS.lowStockThreshold]: "3",
+  [SETTING_KEYS.socialProofEnabled]: "1",
   [SETTING_KEYS.tierThresholds]: JSON.stringify([
     { name: "Bronze", minSpentCents: 0, percentOff: 0 },
     { name: "Silber", minSpentCents: 5000, percentOff: 5 },

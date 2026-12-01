@@ -171,6 +171,9 @@ const de = {
     keysHint: "Leerzeilen werden ignoriert, Duplikate im Pool dieses Produkts (alle Laufzeiten) übersprungen.",
     submit: "Keys hinzufügen",
     pending: "Wird hinzugefügt …",
+    csvImport: "CSV/TXT importieren …",
+    csvHint: "CSV oder Textdatei – die erste Spalte jeder Zeile wird als Key übernommen (lokal, kein Upload).",
+    csvImported: { one: "{count} Key aus Datei übernommen.", other: "{count} Keys aus Datei übernommen." },
   },
   orders: {
     title: "Bestellungen",
@@ -183,6 +186,8 @@ const de = {
     empty: "Keine Bestellungen gefunden.",
     withAccount: " · Konto",
     guest: " · Gast",
+    exportOrders: "Bestellungen als CSV",
+    exportRevenue: "Umsatz als CSV",
   },
   order: {
     back: "← Bestellungen",
@@ -501,6 +506,9 @@ const en: typeof de = {
     keysHint: "Empty lines are ignored; duplicates within this product's pool (all durations) are skipped.",
     submit: "Add keys",
     pending: "Adding …",
+    csvImport: "Import CSV/TXT …",
+    csvHint: "CSV or text file – the first column of each line is taken as a key (local, no upload).",
+    csvImported: { one: "{count} key loaded from file.", other: "{count} keys loaded from file." },
   },
   orders: {
     title: "Orders",
@@ -513,6 +521,8 @@ const en: typeof de = {
     empty: "No orders found.",
     withAccount: " · account",
     guest: " · guest",
+    exportOrders: "Orders as CSV",
+    exportRevenue: "Revenue as CSV",
   },
   order: {
     back: "← Orders",
@@ -832,6 +842,9 @@ const fr: typeof de = {
       "Les lignes vides sont ignorées, les doublons dans le stock de ce produit (toutes durées confondues) sont ignorés.",
     submit: "Ajouter les clés",
     pending: "Ajout …",
+    csvImport: "Importer CSV/TXT …",
+    csvHint: "Fichier CSV ou texte – la première colonne de chaque ligne est reprise comme clé (local, sans envoi).",
+    csvImported: { one: "{count} clé reprise du fichier.", other: "{count} clés reprises du fichier." },
   },
   orders: {
     title: "Commandes",
@@ -844,6 +857,8 @@ const fr: typeof de = {
     empty: "Aucune commande trouvée.",
     withAccount: " · compte",
     guest: " · invité",
+    exportOrders: "Commandes en CSV",
+    exportRevenue: "CA en CSV",
   },
   order: {
     back: "← Commandes",

@@ -18,6 +18,7 @@ const LINKS = [
   { href: "/account/balance", key: "balance" },
   { href: "/account/referrals", key: "referrals" },
   { href: "/account/reviews", key: "reviews" },
+  { href: "/account/wishlist", key: "wishlist" },
   { href: "/account/tickets", key: "support" },
   { href: "/account/settings", key: "settings" },
 ] as const;

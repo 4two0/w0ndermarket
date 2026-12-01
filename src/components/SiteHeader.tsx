@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useT } from "@/lib/i18n/client";
 import LanguageSwitcher from "./LanguageSwitcher";
+import ThemeToggle from "./ThemeToggle";
 
 // Kopfzeile des Shops: Logo links, rechts Warenkorb + Konto-Links + Sprachauswahl.
 // Wird im Shop (mit Warenkorb-Zähler) und auf der Erfolgsseite (ohne Warenkorb-Logik) genutzt.
@@ -60,7 +61,10 @@ export default function SiteHeader({ user, cartCount = 0, onCartClick, discordIn
           )}
           {user ? (
             <>
-              {user.role === "ADMIN" && (
+              <Link className="navlink nav-wishlist" href="/account/wishlist" aria-label={t("account.nav.wishlist")}>
+                <span aria-hidden="true">♥</span>
+              </Link>
+              {(user.role === "ADMIN" || user.role === "STAFF") && (
                 <Link className="navlink admin" href="/admin">
                   {t("common.admin")}
                 </Link>
@@ -80,6 +84,7 @@ export default function SiteHeader({ user, cartCount = 0, onCartClick, discordIn
             </>
           )}
         </nav>
+        <ThemeToggle />
         <LanguageSwitcher />
       </div>
     </header>

@@ -170,3 +170,48 @@ export async function getProductById(id: string): Promise<ProductDetail | null> 
     media: p.media.map((m) => ({ id: m.id, kind: m.kind, url: m.url })),
   };
 }
+
+/**
+ * IDs der meistverkauften Produkte (nach bezahlten Bestellpositionen), absteigend.
+ * Für Bestseller-Badges und Sortierung „Beliebt".
+ */
+export async function getBestsellerIds(limit = 3): Promise<string[]> {
+  const items = await db.orderItem.findMany({
+    where: { order: { status: "PAID" } },
+    select: { productId: true },
+  });
+  const counts = new Map<string, number>();
+  for (const it of items) counts.set(it.productId, (counts.get(it.productId) ?? 0) + 1);
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([id]) => id);
+}
+
+/** Verwandte aktive Produkte derselben Kategorie (ohne das Produkt selbst). */
+export async function getRelatedProducts(productId: string, category: string, limit = 3): Promise<Product[]> {
+  const all = await getActiveProducts();
+  return all.filter((p) => p.id !== productId && p.cat === category).slice(0, limit);
+}
+
+/** Ein kürzlich verkauftes Produkt (Titel + Zeitpunkt) für „Zuletzt verkauft"-Hinweise. */
+export interface RecentSale {
+  title: string;
+  createdAtMs: number;
+}
+
+/** Letzte bezahlte Verkäufe (für Social Proof). Ohne Käuferdaten. */
+export async function getRecentSales(limit = 8): Promise<RecentSale[]> {
+  const items = await db.orderItem.findMany({
+    where: { order: { status: "PAID" } },
+    orderBy: { order: { createdAt: "desc" } },
+    take: limit,
+    select: { title: true, order: { select: { createdAt: true } } },
+  });
+  return items.map((it) => ({ title: it.title, createdAtMs: it.order.createdAt.getTime() }));
+}
+
+/** Gesamtzahl bezahlter Verkäufe (verkaufte Einheiten) – für einen Verkaufszähler. */
+export async function getTotalSalesCount(): Promise<number> {
+  return db.orderItem.count({ where: { order: { status: "PAID" } } });
+}

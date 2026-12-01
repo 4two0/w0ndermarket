@@ -605,6 +605,39 @@ export async function removeProductMedia(_prev: ActionState, fd: FormData): Prom
   return done(t("actions.mediaRemoved"));
 }
 
+/** Galerie-Eintrag um eine Position verschieben (Felder "mediaId", "dir" = "up"|"down"). */
+export async function reorderProductMedia(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const mediaId = str(fd, "mediaId");
+  const dir = str(fd, "dir");
+  if (dir !== "up" && dir !== "down") return fail(t("actions.mediaNotFound"));
+  const media = await db.productMedia.findUnique({
+    where: { id: mediaId },
+    select: { id: true, productId: true, sortOrder: true },
+  });
+  if (!media) return fail(t("actions.mediaNotFound"));
+  // Direkten Nachbarn in Verschieberichtung finden …
+  const neighbor = await db.productMedia.findFirst({
+    where: {
+      productId: media.productId,
+      sortOrder: dir === "up" ? { lt: media.sortOrder } : { gt: media.sortOrder },
+    },
+    orderBy: { sortOrder: dir === "up" ? "desc" : "asc" },
+    select: { id: true, sortOrder: true },
+  });
+  // Schon am Rand – das ist kein Fehler, es passiert nur nichts.
+  if (!neighbor) return done(t("actions.mediaReordered"));
+  // … und die Sortierwerte atomar tauschen.
+  await db.$transaction([
+    db.productMedia.update({ where: { id: media.id }, data: { sortOrder: neighbor.sortOrder } }),
+    db.productMedia.update({ where: { id: neighbor.id }, data: { sortOrder: media.sortOrder } }),
+  ]);
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.mediaReordered"));
+}
+
 /* ───────────── Gutscheine ───────────── */
 
 const COUPON_CODE_RE = /^[A-Z0-9-]{2,40}$/;

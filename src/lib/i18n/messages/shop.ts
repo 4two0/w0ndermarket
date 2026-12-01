@@ -133,6 +133,20 @@ const de = {
     gallery: { playVideo: "Video abspielen", image: "Bild", video: "Video" },
     metaTitle: "{title}",
   },
+  wishlist: {
+    add: "Merken",
+    remove: "Von Merkliste entfernen",
+  },
+  related: {
+    title: "Das könnte dir auch gefallen",
+  },
+  badges: {
+    bestseller: "Bestseller",
+  },
+  socialProof: {
+    justSold: "gerade gekauft",
+    salesCount: { one: "{count} Verkauf", other: "{count} Verkäufe" },
+  },
   reviews: {
     title: "Bewertungen",
     empty: "Für dieses Produkt gibt es noch keine Bewertungen.",
@@ -307,6 +321,20 @@ const en: typeof de = {
     inStock: "In stock",
     gallery: { playVideo: "Play video", image: "Image", video: "Video" },
     metaTitle: "{title}",
+  },
+  wishlist: {
+    add: "Save",
+    remove: "Remove from wishlist",
+  },
+  related: {
+    title: "You might also like",
+  },
+  badges: {
+    bestseller: "Bestseller",
+  },
+  socialProof: {
+    justSold: "just purchased",
+    salesCount: { one: "{count} sale", other: "{count} sales" },
   },
   reviews: {
     title: "Reviews",
@@ -485,6 +513,20 @@ const fr: typeof de = {
     inStock: "En stock",
     gallery: { playVideo: "Lire la vidéo", image: "Image", video: "Vidéo" },
     metaTitle: "{title}",
+  },
+  wishlist: {
+    add: "Enregistrer",
+    remove: "Retirer des favoris",
+  },
+  related: {
+    title: "Vous aimerez aussi",
+  },
+  badges: {
+    bestseller: "Meilleure vente",
+  },
+  socialProof: {
+    justSold: "vient d'être acheté",
+    salesCount: { one: "{count} vente", other: "{count} ventes" },
   },
   reviews: {
     title: "Avis",

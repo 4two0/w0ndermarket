@@ -44,6 +44,7 @@ model User {
   ticketMessages    TicketMessage[]
   tokens            AuthToken[]
   restockSubs       RestockSubscription[]
+  WishlistItem      WishlistItem[]
 }
 
 model Product {
@@ -72,6 +73,20 @@ model Product {
   reviews      Review[]
   restockSubs  RestockSubscription[]
   media        ProductMedia[]
+  wishlistedBy WishlistItem[]
+}
+
+// Merkliste: ein Produkt, das ein Nutzer vorgemerkt hat (ein Eintrag pro Produkt/Nutzer).
+model WishlistItem {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId, createdAt])
 }
 
 // Galerie-Eintrag eines Produkts: hochgeladenes Bild/Video oder eingebettetes Video (YouTube/Vimeo).

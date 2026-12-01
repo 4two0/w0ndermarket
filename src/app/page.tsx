@@ -4,9 +4,13 @@ import FeatureHighlights from "@/components/FeatureHighlights";
 import FaqTeaser from "@/components/FaqTeaser";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { getActiveProducts } from "@/lib/products";
+import { getActiveProducts, getBestsellerIds, getRecentSales } from "@/lib/products";
+import { wishlistProductIds } from "@/lib/wishlist";
 import { getFormat, getLocale, getT } from "@/lib/i18n/server";
-import { getLocalized, getSetting, SETTING_KEYS } from "@/lib/settings";
+import { getBool, getLocalized, getSetting, SETTING_KEYS } from "@/lib/settings";
+import JsonLd from "@/components/JsonLd";
+import { siteJsonLd } from "@/lib/seo";
+import SocialProof from "@/components/SocialProof";
 
 export const dynamic = "force-dynamic";
 
@@ -42,11 +46,17 @@ export default async function Home() {
   ]);
 
   // Untertitel aus den Einstellungen (mehrsprachig) hat Vorrang vor dem Standardtext.
-  const [subtitleOverride, discordInvite] = await Promise.all([
+  const [subtitleOverride, discordInvite, bestsellerIds, socialProofOn] = await Promise.all([
     getLocalized(SETTING_KEYS.heroSubtitle, locale),
     getSetting(SETTING_KEYS.discordInvite),
+    getBestsellerIds(3),
+    getBool(SETTING_KEYS.socialProofEnabled),
   ]);
   const subtitle = subtitleOverride.trim() || t("hero.subtitle");
+
+  // Merkliste (Herz-Status) und „Zuletzt verkauft"-Hinweise.
+  const wishlisted = user ? await wishlistProductIds(user.id) : new Set<string>();
+  const recentSales = socialProofOn ? await getRecentSales(8) : [];
 
   const badges = [
     { icon: "bolt", title: t("hero.badges.delivery"), hint: t("hero.badges.deliveryHint") },
@@ -123,13 +133,19 @@ export default async function Home() {
   );
 
   return (
-    <Shop
-      products={products}
-      user={user ? { role: user.role } : null}
-      balanceCents={user?.balanceCents ?? 0}
-      hero={hero}
-      sections={sections}
-      discordInvite={discordInvite}
-    />
+    <>
+      <JsonLd data={siteJsonLd()} />
+      <SocialProof sales={recentSales.map((s) => ({ title: s.title }))} />
+      <Shop
+        products={products}
+        user={user ? { role: user.role } : null}
+        balanceCents={user?.balanceCents ?? 0}
+        wishlisted={[...wishlisted]}
+        bestsellerIds={bestsellerIds}
+        hero={hero}
+        sections={sections}
+        discordInvite={discordInvite}
+      />
+    </>
   );
 }

@@ -55,6 +55,14 @@ export default async function AdminOrders({ searchParams }: Props) {
   });
 
   const filterParams = { q, status };
+  // Export-Links übernehmen die aktuellen Filter (Suche/Status).
+  const exportQs = new URLSearchParams();
+  if (q) exportQs.set("q", q);
+  if (status) exportQs.set("status", status);
+  const ordersHref = `/admin/orders/export${exportQs.toString() ? `?${exportQs}` : ""}`;
+  const revenueQs = new URLSearchParams(exportQs);
+  revenueQs.set("type", "revenue");
+  const revenueHref = `/admin/orders/export?${revenueQs}`;
 
   return (
     <div className="a-page">
@@ -65,6 +73,10 @@ export default async function AdminOrders({ searchParams }: Props) {
             {t.rich("orders.count", { num }, { count })}
             {status !== "REFUNDED" ? t.rich("orders.revenuePaid", { num }, { sum: fmt.eur(sums._sum.totalCents ?? 0) }) : null}
           </p>
+        </div>
+        <div className="a-head-actions">
+          <a href={ordersHref} className="a-btn" download>{t("orders.exportOrders")}</a>
+          <a href={revenueHref} className="a-btn" download>{t("orders.exportRevenue")}</a>
         </div>
       </header>
 

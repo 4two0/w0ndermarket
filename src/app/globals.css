@@ -421,3 +421,105 @@ body { display: flex; flex-direction: column; }
 .product-thumb img,
 .product-thumb video { width: 100%; height: 100%; object-fit: cover; }
 .product-thumb-play { color: #fff; font-size: 1.1rem; }
+
+/* ============================================================
+   [THEME] Heller Modus – Token-Überschreibungen via data-theme="light"
+   ============================================================ */
+:root[data-theme="light"] {
+  --bg: #f4f6fb;
+  --bg-2: #eef2f9;
+  --surface: #ffffff;
+  --surface-2: #f1f4fa;
+  --fg: #141a2a;
+  --muted: #5b6680;
+  --line: #d9e0ee;
+  --accent: #2563eb;
+  --accent-2: #0891b2;
+  --chrome: linear-gradient(180deg,#334155 0%,#1e293b 50%,#475569 100%);
+  color-scheme: light;
+}
+:root[data-theme="light"] body {
+  background:
+    radial-gradient(1000px 480px at 78% -8%, rgba(37,99,235,.10), transparent 60%),
+    radial-gradient(760px 420px at -6% 8%, rgba(8,145,178,.08), transparent 55%),
+    var(--bg);
+}
+:root[data-theme="light"] header.top { background: rgba(255,255,255,.82); }
+:root[data-theme="light"] .chrome { filter: none; }
+:root[data-theme="light"] .cart-count { color: #fff; }
+
+/* [THEME] Umschalter Hell/Dunkel */
+.theme-toggle {
+  display: inline-grid; place-items: center; width: 38px; height: 38px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2);
+  color: var(--fg); font-size: 1rem;
+}
+.theme-toggle:hover { border-color: var(--accent); }
+
+/* [WISHLIST] Herz-Button */
+.wish-btn {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  border-radius: 9px; border: 1px solid var(--line); background: rgba(16,19,31,.72);
+  color: var(--muted); font-size: 1.05rem; line-height: 1; backdrop-filter: blur(4px);
+}
+.wish-btn:hover { border-color: var(--accent); color: var(--accent); }
+.wish-btn.active { color: #f43f5e; border-color: #f43f5e; }
+.wish-btn-full { width: auto; padding: 8px 14px; gap: 8px; font-size: .92rem; }
+.wish-btn-label { font-weight: 600; }
+.card .card-wish { position: absolute; top: 10px; right: 10px; z-index: 2; }
+.nav-wishlist { font-size: 1.1rem; color: var(--muted); }
+.nav-wishlist:hover { color: #f43f5e; }
+
+/* [BADGE] Bestseller */
+.tag-bestseller { background: linear-gradient(135deg,#f59e0b,#f97316); color: #1a1205; font-weight: 800; }
+.product-bestseller { margin-left: 10px; font-size: .7rem; padding: 2px 8px; border-radius: 999px; }
+.product-title-row { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
+
+/* [SOCIAL PROOF] „Zuletzt verkauft"-Toast */
+.social-proof {
+  position: fixed; left: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 10px;
+  max-width: min(320px, 86vw); padding: 10px 14px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 30px -10px rgba(0,0,0,.5);
+  font-size: .86rem; opacity: 0; transform: translateY(12px); pointer-events: none;
+  transition: opacity .35s ease, transform .35s ease;
+}
+.social-proof.show { opacity: 1; transform: translateY(0); }
+.social-proof-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px var(--good); flex: none; }
+.social-proof-text strong { color: var(--fg); }
+
+/* [COOKIE] DSGVO-Banner */
+.cookie-bar {
+  position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 50; margin-inline: auto; max-width: 720px;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: space-between;
+  padding: 14px 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 16px 40px -12px rgba(0,0,0,.55);
+}
+.cookie-text { margin: 0; font-size: .86rem; color: var(--muted); flex: 1; min-width: 220px; }
+.cookie-link { color: var(--accent); text-decoration: underline; }
+.cookie-accept { white-space: nowrap; }
+
+/* [RELATED] Cross-Selling */
+.related { margin-top: 42px; }
+.related-title { font-size: 1.3rem; margin-bottom: 16px; }
+.related-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.related-card { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.related-card:hover { border-color: var(--accent); }
+.related-thumb { width: 56px; height: 56px; border-radius: 10px; overflow: hidden; flex: none; display: grid; place-items: center; }
+.related-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.related-glyph { font-family: var(--font-head); font-weight: 700; color: #fff; }
+.related-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.related-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* [WISHLIST] Kontoseite */
+.acc-wishlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.acc-wishlist-item { display: flex; align-items: center; gap: 14px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.acc-wishlist-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.acc-wishlist-thumb { width: 52px; height: 52px; border-radius: 10px; overflow: hidden; flex: none; }
+.acc-wishlist-thumb img, .acc-wishlist-thumb span { display: block; width: 100%; height: 100%; object-fit: cover; }
+.acc-wishlist-info { display: flex; flex-direction: column; min-width: 0; }
+.acc-wishlist-price { font-weight: 700; white-space: nowrap; }
+
+@media (max-width: 560px) {
+  .social-proof { left: 10px; right: 10px; bottom: 10px; }
+  .product-title-row { flex-direction: row; }
+}

@@ -18,6 +18,7 @@ import { useDurationLabel, useT } from "@/lib/i18n/client";
 import ConfirmAction from "./ConfirmAction";
 import FormMessage from "./FormMessage";
 import SubmitButton from "./SubmitButton";
+import MediaReorder from "./MediaReorder";
 
 const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 const MEDIA_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm";
@@ -369,7 +370,7 @@ function GalleryManager({
         <p className="a-muted">{tx("product.galleryNone")}</p>
       ) : (
         <div className="a-gallery-grid">
-          {media.map((m) => (
+          {media.map((m, i) => (
             <div key={m.id} className="a-gallery-item">
               {m.kind === "IMAGE" ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -379,6 +380,7 @@ function GalleryManager({
               ) : (
                 <div className="a-gallery-embed">▶ {tx("product.galleryEmbed")}</div>
               )}
+              <MediaReorder mediaId={m.id} canUp={i > 0} canDown={i < media.length - 1} />
               <ConfirmAction
                 action={removeProductMedia}
                 fields={{ mediaId: m.id }}

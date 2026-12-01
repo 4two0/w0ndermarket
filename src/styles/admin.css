@@ -368,3 +368,22 @@ textarea.a-input { resize: vertical; line-height: 1.45; }
   border: 1px solid var(--a-border, #24314d); background: var(--a-panel-2, #0e1626);
   color: var(--a-muted, #8aa); font-size: .8rem; text-align: center;
 }
+
+/* [MEDIA] Reihenfolge der Galerie-Einträge verschieben */
+.a-gallery-move { display: flex; gap: 4px; }
+.a-gallery-move form { margin: 0; }
+.a-gallery-move-btn {
+  width: 26px; height: 24px; border-radius: 6px; line-height: 1;
+  border: 1px solid var(--a-border, #24314d); background: var(--a-panel-2, #0e1626);
+  color: var(--a-fg, #e8eefc); font-size: .9rem; cursor: pointer;
+}
+.a-gallery-move-btn:hover:not(:disabled) { border-color: var(--a-accent, #3b82f6); }
+.a-gallery-move-btn:disabled { opacity: .35; cursor: default; }
+
+/* [KEYS] CSV-/TXT-Import (Datei liest lokal, kein Upload) */
+.a-csv-import { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; }
+.a-csv-label { align-self: flex-start; cursor: pointer; }
+.a-csv-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* [LAYOUT] Aktionen rechts in der Seitenkopfzeile (z. B. Export-Buttons) */
+.a-head-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
