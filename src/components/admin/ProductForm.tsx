@@ -9,6 +9,9 @@ import {
   removeProductImage,
   uploadProductFile,
   removeProductFile,
+  addProductMedia,
+  addProductEmbed,
+  removeProductMedia,
 } from "@/lib/admin-actions";
 import { DURATIONS, defaultDurationsFor, type DurationCode } from "@/lib/durations";
 import { useDurationLabel, useT } from "@/lib/i18n/client";
@@ -16,7 +19,8 @@ import ConfirmAction from "./ConfirmAction";
 import FormMessage from "./FormMessage";
 import SubmitButton from "./SubmitButton";
 
-const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml";
+const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
+const MEDIA_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm";
 
 /** Eine Zeile im Laufzeiten-Abschnitt (eine pro Laufzeit, immer alle vier). */
 export type VariantFormValue = {
@@ -47,6 +51,8 @@ export type ProductFormValues = {
   deliveryNote?: string;
   imageUrl?: string | null;
   deliveryFile?: string | null;
+  // Galerie: mehrere Bilder/Videos + eingebettete Videos.
+  media?: { id: string; kind: string; url: string }[];
 };
 
 type Props = {
@@ -261,6 +267,7 @@ export default function ProductForm({ mode, initial, categories, notice }: Props
             <ImageUpload productId={initial.id} imageUrl={initial.imageUrl ?? null} />
             <DeliveryFileUpload productId={initial.id} fileName={initial.deliveryFile ?? null} />
           </div>
+          <GalleryManager productId={initial.id} media={initial.media ?? []} />
         </section>
       ) : (
         <p className="a-hint">{tx("product.afterSaveHint")}</p>
@@ -340,6 +347,86 @@ function DeliveryFileUpload({ productId, fileName }: { productId: string; fileNa
         />
       ) : null}
       <FormMessage state={state} />
+    </div>
+  );
+}
+
+/** Galerie-Verwaltung: mehrere Bilder/Videos hochladen, Videos per Link einbetten, entfernen. */
+function GalleryManager({
+  productId,
+  media,
+}: {
+  productId: string;
+  media: { id: string; kind: string; url: string }[];
+}) {
+  const tx = useT("adminx");
+  const [uploadState, uploadAction] = useFormState(addProductMedia, null);
+  const [embedState, embedAction] = useFormState(addProductEmbed, null);
+  return (
+    <div className="a-action-block" style={{ marginTop: "1rem" }}>
+      <h3>{tx("product.galleryTitle")}</h3>
+      {media.length === 0 ? (
+        <p className="a-muted">{tx("product.galleryNone")}</p>
+      ) : (
+        <div className="a-gallery-grid">
+          {media.map((m) => (
+            <div key={m.id} className="a-gallery-item">
+              {m.kind === "IMAGE" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={m.url} alt="" className="a-gallery-thumb" />
+              ) : m.kind === "VIDEO" ? (
+                <video src={m.url} className="a-gallery-thumb" muted playsInline preload="metadata" />
+              ) : (
+                <div className="a-gallery-embed">▶ {tx("product.galleryEmbed")}</div>
+              )}
+              <ConfirmAction
+                action={removeProductMedia}
+                fields={{ mediaId: m.id }}
+                label={tx("product.galleryRemove")}
+                question={tx("product.galleryRemoveQ")}
+                confirmLabel={tx("product.galleryRemove")}
+                variant="danger"
+                size="sm"
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <form action={uploadAction} className="a-inline a-media-form" style={{ marginTop: "0.75rem" }}>
+        <input type="hidden" name="id" value={productId} />
+        <input
+          type="file"
+          name="media"
+          accept={MEDIA_ACCEPT}
+          multiple
+          required
+          className="a-input"
+          aria-label={tx("product.galleryUpload")}
+        />
+        <SubmitButton className="a-btn a-btn-primary a-btn-sm" pendingText={tx("common.saving")}>
+          {tx("product.galleryUpload")}
+        </SubmitButton>
+      </form>
+      <small className="a-hint">{tx("product.galleryHint")}</small>
+      <FormMessage state={uploadState} />
+
+      <form action={embedAction} className="a-inline a-media-form" style={{ marginTop: "0.5rem" }}>
+        <input type="hidden" name="id" value={productId} />
+        <input
+          type="url"
+          name="url"
+          placeholder={tx("product.galleryEmbedPlaceholder")}
+          required
+          className="a-input"
+          aria-label={tx("product.galleryEmbedAdd")}
+        />
+        <SubmitButton className="a-btn a-btn-secondary a-btn-sm" pendingText={tx("common.saving")}>
+          {tx("product.galleryEmbedAdd")}
+        </SubmitButton>
+      </form>
+      <small className="a-hint">{tx("product.galleryEmbedHint")}</small>
+      <FormMessage state={embedState} />
     </div>
   );
 }

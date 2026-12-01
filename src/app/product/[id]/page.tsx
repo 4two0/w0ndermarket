@@ -8,7 +8,9 @@ import { getFormat, getT } from "@/lib/i18n/server";
 import SiteHeader from "@/components/SiteHeader";
 import ProductPurchase from "@/components/ProductPurchase";
 import ProductReviews from "@/components/ProductReviews";
+import ProductGallery, { type GalleryItem } from "@/components/ProductGallery";
 import RestockForm from "@/components/RestockForm";
+import { toEmbedSrc } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +44,18 @@ export default async function ProductPage({ params }: { params: { id: string } }
   const totalStock = product.variants.reduce((s, v) => s + v.stock, 0);
   const soldOut = totalStock === 0;
 
+  // Galerie: alle Medien des Produkts; Fallback auf das Karten-Bild (ältere Produkte).
+  const galleryItems: GalleryItem[] = product.media.length
+    ? product.media.map((m) => ({
+        id: m.id,
+        kind: m.kind,
+        url: m.url,
+        embedSrc: m.kind === "EMBED" ? toEmbedSrc(m.url) : undefined,
+      }))
+    : product.imageUrl
+      ? [{ id: "primary", kind: "IMAGE", url: product.imageUrl }]
+      : [];
+
   return (
     <>
       <SiteHeader user={user ? { role: user.role } : null} discordInvite={discordInvite} />
@@ -53,23 +67,15 @@ export default async function ProductPage({ params }: { params: { id: string } }
           </Link>
 
           <div className="product-grid">
-            {/* Linke Spalte: Bild / Platzhalter */}
-            <div className="product-media">
-              <div
-                className="product-img"
-                style={
-                  product.imageUrl ? undefined : { background: `linear-gradient(135deg, ${product.color}, ${product.color}aa)` }
-                }
-              >
-                {product.badge && <span className="tag">{product.badge}</span>}
-                {product.imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={product.imageUrl} alt={product.title} />
-                ) : (
-                  <span className="glyph">{initials(product.title)}</span>
-                )}
-              </div>
-            </div>
+            {/* Linke Spalte: Medien-Galerie (Bilder/Videos) oder Platzhalter */}
+            <ProductGallery
+              items={galleryItems}
+              title={product.title}
+              badge={product.badge}
+              color={product.color}
+              initials={initials(product.title)}
+              labels={{ play: t("product.gallery.playVideo"), image: t("product.gallery.image"), video: t("product.gallery.video") }}
+            />
 
             {/* Rechte Spalte: Infos + Kauf */}
             <div className="product-info">

@@ -352,3 +352,19 @@ textarea.a-input { resize: vertical; line-height: 1.45; }
   .a-variant-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .a-variant-meta { grid-column: 1 / -1; text-align: left; }
 }
+
+/* [MEDIA] Galerie-Verwaltung im Produktformular */
+.a-gallery-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px; margin: 8px 0;
+}
+.a-gallery-item { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.a-gallery-thumb {
+  width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 8px;
+  border: 1px solid var(--a-border, #24314d); background: #000;
+}
+.a-gallery-embed {
+  width: 100%; aspect-ratio: 1 / 1; border-radius: 8px; display: grid; place-items: center;
+  border: 1px solid var(--a-border, #24314d); background: var(--a-panel-2, #0e1626);
+  color: var(--a-muted, #8aa); font-size: .8rem; text-align: center;
+}

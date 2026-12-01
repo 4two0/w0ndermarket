@@ -25,6 +25,7 @@ export default async function EditProduct({ params, searchParams }: Props) {
       include: {
         _count: { select: { orderItems: true, keys: true } },
         variants: { include: { _count: { select: { keys: true, orderItems: true } } } },
+        media: { orderBy: { sortOrder: "asc" } },
       },
     }),
     db.product.findMany({ distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } }),
@@ -69,6 +70,7 @@ export default async function EditProduct({ params, searchParams }: Props) {
             deliveryNote: product.deliveryNote ?? "",
             imageUrl: product.imageUrl,
             deliveryFile: product.deliveryFile,
+            media: product.media.map((m) => ({ id: m.id, kind: m.kind, url: m.url })),
           }}
         />
       </section>

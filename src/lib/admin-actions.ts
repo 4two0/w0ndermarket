@@ -9,7 +9,14 @@ import { DURATIONS, type DurationCode } from "@/lib/durations";
 import { getDurationLabel, getT } from "@/lib/i18n/server";
 import type { Translator } from "@/lib/i18n/translate";
 import type { Messages } from "@/lib/i18n/messages";
-import { deletePublicImage, savePrivateFile, savePublicImage } from "@/lib/uploads";
+import {
+  deletePublicImage,
+  deletePublicFile,
+  savePrivateFile,
+  savePublicImage,
+  savePublicMedia,
+  normalizeEmbedUrl,
+} from "@/lib/uploads";
 import { setSetting, SETTING_KEYS } from "@/lib/settings";
 import { LOCALES, isLocale } from "@/lib/i18n/config";
 import { PERMISSIONS, serializePermissions, type Permission } from "@/lib/permissions";
@@ -504,6 +511,98 @@ export async function removeProductFile(_prev: ActionState, fd: FormData): Promi
   await db.product.update({ where: { id }, data: { deliveryFile: null } });
   revalidateAdmin();
   return done(t("actions.fileRemoved"));
+}
+
+/* ───────────── Produktgalerie (mehrere Bilder & Videos) ───────────── */
+
+async function nextMediaSort(productId: string): Promise<number> {
+  const last = await db.productMedia.findFirst({
+    where: { productId },
+    orderBy: { sortOrder: "desc" },
+    select: { sortOrder: true },
+  });
+  return (last?.sortOrder ?? -1) + 1;
+}
+
+/** Ein oder mehrere Bilder/Videos zur Produktgalerie hinzufügen (Feld "media", mehrfach). */
+export async function addProductMedia(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const product = await db.product.findUnique({ where: { id }, select: { id: true, imageUrl: true } });
+  if (!product) return fail(t("actions.productNotFound"));
+  const files = fd.getAll("media").filter((v): v is File => v instanceof File && v.size > 0);
+  if (files.length === 0) return fail(t("actions.noFile"));
+
+  let sort = await nextMediaSort(id);
+  let firstImageUrl: string | null = null;
+  let addedCount = 0;
+  for (const file of files) {
+    let saved;
+    try {
+      saved = await savePublicMedia(file);
+    } catch (err) {
+      // Eine fehlerhafte Datei meldet sich, bereits gespeicherte bleiben erhalten.
+      return fail(err instanceof Error ? err.message : t("actions.uploadFailed"));
+    }
+    await db.productMedia.create({
+      data: { productId: id, kind: saved.kind, url: saved.url, sortOrder: sort++ },
+    });
+    addedCount++;
+    if (!firstImageUrl && saved.kind === "IMAGE") firstImageUrl = saved.url;
+  }
+  // Wenn das Produkt noch kein Karten-Bild hat, das erste neue Bild als Vorschau übernehmen.
+  if (!product.imageUrl && firstImageUrl) {
+    await db.product.update({ where: { id }, data: { imageUrl: firstImageUrl } });
+  }
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.mediaAdded", { count: addedCount }));
+}
+
+/** Externes Video (YouTube/Vimeo) als Galerie-Eintrag einbetten (Feld "url"). */
+export async function addProductEmbed(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const id = str(fd, "id");
+  const product = await db.product.findUnique({ where: { id }, select: { id: true } });
+  if (!product) return fail(t("actions.productNotFound"));
+  const url = normalizeEmbedUrl(str(fd, "url"));
+  if (!url) return fail(t("actions.embedInvalid"));
+  await db.productMedia.create({
+    data: { productId: id, kind: "EMBED", url, sortOrder: await nextMediaSort(id) },
+  });
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.embedAdded"));
+}
+
+/** Einen Galerie-Eintrag entfernen (Feld "mediaId"). */
+export async function removeProductMedia(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePermission("products");
+  const t = await getT("adminx");
+  const mediaId = str(fd, "mediaId");
+  const media = await db.productMedia.findUnique({ where: { id: mediaId } });
+  if (!media) return fail(t("actions.mediaNotFound"));
+  await db.productMedia.delete({ where: { id: mediaId } });
+  // Hochgeladene Datei (IMAGE/VIDEO) auch vom Datenträger löschen.
+  if (media.kind !== "EMBED") await deletePublicFile(media.url);
+  // War das der Karten-Vorschau-Link, auf das nächste verbleibende Bild umstellen.
+  const product = await db.product.findUnique({ where: { id: media.productId }, select: { imageUrl: true } });
+  if (product?.imageUrl === media.url) {
+    const nextImage = await db.productMedia.findFirst({
+      where: { productId: media.productId, kind: "IMAGE" },
+      orderBy: { sortOrder: "asc" },
+      select: { url: true },
+    });
+    await db.product.update({
+      where: { id: media.productId },
+      data: { imageUrl: nextImage?.url ?? null },
+    });
+  }
+  revalidateAdmin();
+  revalidateShop();
+  return done(t("actions.mediaRemoved"));
 }
 
 /* ───────────── Gutscheine ───────────── */

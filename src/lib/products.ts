@@ -58,6 +58,8 @@ export interface ProductDetail extends Product {
   reviews: ReviewView[];
   /** Durchschnittsbewertung (1 Nachkommastelle) oder null, wenn keine Bewertungen. */
   ratingAverage: number | null;
+  /** Galerie: Bilder, hochgeladene Videos und eingebettete Videos (in Anzeige-Reihenfolge). */
+  media: { id: string; kind: string; url: string }[];
 }
 
 /** Anzahl noch nicht vergebener Keys pro Varianten-ID (fehlende IDs = 0). */
@@ -127,6 +129,7 @@ export async function getProductById(id: string): Promise<ProductDetail | null> 
         orderBy: { createdAt: "desc" },
         include: { user: { select: { name: true } } },
       },
+      media: { orderBy: { sortOrder: "asc" } },
     },
   });
   if (!p || p.variants.length === 0) return null;
@@ -164,5 +167,6 @@ export async function getProductById(id: string): Promise<ProductDetail | null> 
     imageUrl: p.imageUrl,
     reviews,
     ratingAverage,
+    media: p.media.map((m) => ({ id: m.id, kind: m.kind, url: m.url })),
   };
 }

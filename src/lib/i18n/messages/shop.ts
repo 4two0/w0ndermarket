@@ -130,6 +130,7 @@ const de = {
     goToCart: "Zum Warenkorb →",
     soldOutNotice: "Aktuell ausverkauft. Trag dich ein und wir benachrichtigen dich, sobald wieder Keys da sind.",
     inStock: "Auf Lager",
+    gallery: { playVideo: "Video abspielen", image: "Bild", video: "Video" },
     metaTitle: "{title}",
   },
   reviews: {
@@ -304,6 +305,7 @@ const en: typeof de = {
     goToCart: "Go to cart →",
     soldOutNotice: "Currently sold out. Sign up and we'll let you know as soon as keys are back.",
     inStock: "In stock",
+    gallery: { playVideo: "Play video", image: "Image", video: "Video" },
     metaTitle: "{title}",
   },
   reviews: {
@@ -481,6 +483,7 @@ const fr: typeof de = {
     goToCart: "Voir le panier →",
     soldOutNotice: "Actuellement épuisé. Inscrivez-vous et nous vous préviendrons dès que des clés seront de retour.",
     inStock: "En stock",
+    gallery: { playVideo: "Lire la vidéo", image: "Image", video: "Vidéo" },
     metaTitle: "{title}",
   },
   reviews: {
