@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 // PayPal Smart Buttons (neutral vom zweiten Shop übernommen).
 // Lädt das PayPal-JS-SDK mit der öffentlichen Client-ID und rendert den Button.
@@ -20,8 +20,6 @@ interface Props {
   onError: (message: string) => void;
   onStart?: () => void;
   genericError: string;
-  /** Trenner-Text über dem Button ("oder bezahle mit") – erscheint erst, wenn der Button geladen ist. */
-  dividerLabel?: string;
 }
 
 let sdkPromise: Promise<void> | null = null;
@@ -56,9 +54,8 @@ function loadSdk(clientId: string): Promise<void> {
   return sdkPromise;
 }
 
-export default function PayPalCheckout({ clientId, getPayload, onError, onStart, genericError, dividerLabel }: Props) {
+export default function PayPalCheckout({ clientId, getPayload, onError, onStart, genericError }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [ready, setReady] = useState(false);
   // Immer den aktuellsten getPayload benutzen, ohne die Buttons neu zu rendern.
   const payloadRef = useRef(getPayload);
   payloadRef.current = getPayload;
@@ -106,10 +103,7 @@ export default function PayPalCheckout({ clientId, getPayload, onError, onStart,
             },
             onError: () => onError(genericError),
           })
-          .render(containerRef.current)
-          .then(() => {
-            if (!cancelled) setReady(true);
-          });
+          .render(containerRef.current);
       })
       .catch(() => {
         // SDK konnte nicht geladen werden (z. B. falsche/fehlende Client-ID): PayPal still
@@ -123,14 +117,5 @@ export default function PayPalCheckout({ clientId, getPayload, onError, onStart,
   }, [clientId, genericError, onError, onStart]);
 
   if (!clientId) return null;
-  return (
-    <div className="cart-paypal">
-      {ready && dividerLabel && (
-        <div className="cart-paydivider">
-          <span>{dividerLabel}</span>
-        </div>
-      )}
-      <div ref={containerRef} className="paypal-buttons-host" />
-    </div>
-  );
+  return <div ref={containerRef} className="paypal-buttons-host" />;
 }

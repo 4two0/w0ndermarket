@@ -309,3 +309,20 @@ model FaqItem {
 
   @@index([locale, sortOrder])
 }
+
+// [COMMERCE] Offene Checkout-Sitzung für asynchrone Zahlarten (z. B. Krypto/NOWPayments).
+// Wird beim Erstellen der Rechnung angelegt und beim IPN-Callback ausgelesen, da der
+// Callback nur die order_id mitliefert. Nach erfolgreicher Lieferung wird consumedAt gesetzt.
+model PendingCheckout {
+  id         String    @id // = order_id, die wir dem Zahlungsanbieter übergeben
+  provider   String // "nowpayments"
+  email      String
+  userId     String?
+  totalCents Int
+  currency   String    @default("EUR")
+  metadata   String // JSON der Liefer-Metadaten (kodierter Warenkorb + Preis-Infos)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([provider, createdAt])
+}

@@ -43,6 +43,8 @@ interface ShopProps {
   bestsellerIds?: string[];
   /** Öffentliche PayPal-Client-ID (leer = PayPal-Button wird nicht angezeigt). */
   paypalClientId?: string;
+  /** Ist Krypto (NOWPayments) konfiguriert? (true = Krypto-Button anzeigen). */
+  cryptoEnabled?: boolean;
 }
 
 interface VariantRef {
@@ -159,6 +161,7 @@ export default function Shop({
   wishlisted = [],
   bestsellerIds = [],
   paypalClientId = "",
+  cryptoEnabled = false,
 }: ShopProps) {
   const t = useT("shop");
   const tc = useT("common");
@@ -302,6 +305,31 @@ export default function Shop({
         throw new Error(data.error || t("cart.checkoutFailed"));
       }
       window.location.href = data.url; // Weiterleitung zu Stripe
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : t("cart.checkoutFailed"));
+      setLoading(false);
+    }
+  }
+
+  // [COMMERCE] Krypto-Checkout (NOWPayments): gehostete Rechnung, danach Weiterleitung dorthin.
+  async function cryptoCheckout() {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/crypto/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: items.map(({ p, v, qty }) => ({ productId: p.id, variantId: v.id, qty })),
+          couponCode: coupon.trim() || undefined,
+          useBalance: useBalance || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || t("cart.checkoutFailed"));
+      }
+      window.location.href = data.url; // Weiterleitung zu NOWPayments
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t("cart.checkoutFailed"));
       setLoading(false);
@@ -550,24 +578,35 @@ export default function Shop({
               <button className="btn-primary" disabled={items.length === 0 || loading} onClick={checkout}>
                 {loading ? t("cart.redirecting") : t("cart.checkout")}
               </button>
-              {/* [COMMERCE] PayPal als zusätzliche Zahlart (nur wenn konfiguriert und Betrag > 0).
-                  Trenner + Button erscheinen erst, wenn das PayPal-SDK wirklich geladen hat. */}
-              {paypalClientId && items.length > 0 && totalCents > 0 && (
-                <PayPalCheckout
-                  clientId={paypalClientId}
-                  dividerLabel={t("cart.orPay")}
-                  genericError={t("cart.paypalFailed")}
-                  onError={(msg) => {
-                    setError(msg);
-                    setLoading(false);
-                  }}
-                  onStart={() => setError(null)}
-                  getPayload={() => ({
-                    items: items.map(({ p, v, qty }) => ({ productId: p.id, variantId: v.id, qty })),
-                    couponCode: coupon.trim() || undefined,
-                    useBalance: useBalance || undefined,
-                  })}
-                />
+              {/* [COMMERCE] Weitere Zahlarten (nur wenn konfiguriert und Betrag > 0):
+                  PayPal-Smart-Button und/oder Krypto (NOWPayments). */}
+              {(paypalClientId || cryptoEnabled) && items.length > 0 && totalCents > 0 && (
+                <div className="cart-altpay">
+                  <div className="cart-paydivider">
+                    <span>{t("cart.orPay")}</span>
+                  </div>
+                  {paypalClientId && (
+                    <PayPalCheckout
+                      clientId={paypalClientId}
+                      genericError={t("cart.paypalFailed")}
+                      onError={(msg) => {
+                        setError(msg);
+                        setLoading(false);
+                      }}
+                      onStart={() => setError(null)}
+                      getPayload={() => ({
+                        items: items.map(({ p, v, qty }) => ({ productId: p.id, variantId: v.id, qty })),
+                        couponCode: coupon.trim() || undefined,
+                        useBalance: useBalance || undefined,
+                      })}
+                    />
+                  )}
+                  {cryptoEnabled && (
+                    <button className="btn-crypto" disabled={loading} onClick={cryptoCheckout}>
+                      <span aria-hidden="true">₿</span> {t("cart.payCrypto")}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </aside>

@@ -64,6 +64,7 @@ const de = {
     checkout: "Zur Kasse (Stripe)",
     checkoutFailed: "Checkout fehlgeschlagen.",
     orPay: "oder bezahle mit",
+    payCrypto: "Mit Krypto zahlen",
     paypalFailed: "PayPal-Zahlung fehlgeschlagen.",
   },
   footer: {
@@ -257,6 +258,7 @@ const en: typeof de = {
     checkout: "Checkout (Stripe)",
     checkoutFailed: "Checkout failed.",
     orPay: "or pay with",
+    payCrypto: "Pay with crypto",
     paypalFailed: "PayPal payment failed.",
   },
   footer: {
@@ -449,6 +451,7 @@ const fr: typeof de = {
     checkout: "Payer (Stripe)",
     checkoutFailed: "Le paiement a échoué.",
     orPay: "ou payez avec",
+    payCrypto: "Payer en crypto",
     paypalFailed: "Le paiement PayPal a échoué.",
   },
   footer: {
