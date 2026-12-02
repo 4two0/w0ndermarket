@@ -192,6 +192,7 @@ export default async function Home() {
         hero={hero}
         sections={sections}
         discordInvite={discordInvite}
+        paypalClientId={process.env.PAYPAL_CLIENT_ID || ""}
       />
     </>
   );

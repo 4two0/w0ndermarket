@@ -11,6 +11,7 @@ import { INTL_TAGS } from "@/lib/i18n/config";
 import { CART_STORAGE_KEY, LEGACY_CART_STORAGE_KEY } from "@/lib/cart-storage";
 import SiteHeader, { type HeaderUser } from "./SiteHeader";
 import WishlistButton from "./WishlistButton";
+import PayPalCheckout from "./PayPalCheckout";
 
 /** Eine Warenkorb-Zeile = ein Produkt in einer Laufzeit. */
 interface CartLine {
@@ -40,6 +41,8 @@ interface ShopProps {
   wishlisted?: string[];
   /** Produkt-IDs der Bestseller (für das „Bestseller"-Badge). */
   bestsellerIds?: string[];
+  /** Öffentliche PayPal-Client-ID (leer = PayPal-Button wird nicht angezeigt). */
+  paypalClientId?: string;
 }
 
 interface VariantRef {
@@ -155,6 +158,7 @@ export default function Shop({
   balanceCents = 0,
   wishlisted = [],
   bestsellerIds = [],
+  paypalClientId = "",
 }: ShopProps) {
   const t = useT("shop");
   const tc = useT("common");
@@ -546,6 +550,25 @@ export default function Shop({
               <button className="btn-primary" disabled={items.length === 0 || loading} onClick={checkout}>
                 {loading ? t("cart.redirecting") : t("cart.checkout")}
               </button>
+              {/* [COMMERCE] PayPal als zusätzliche Zahlart (nur wenn konfiguriert und Betrag > 0).
+                  Trenner + Button erscheinen erst, wenn das PayPal-SDK wirklich geladen hat. */}
+              {paypalClientId && items.length > 0 && totalCents > 0 && (
+                <PayPalCheckout
+                  clientId={paypalClientId}
+                  dividerLabel={t("cart.orPay")}
+                  genericError={t("cart.paypalFailed")}
+                  onError={(msg) => {
+                    setError(msg);
+                    setLoading(false);
+                  }}
+                  onStart={() => setError(null)}
+                  getPayload={() => ({
+                    items: items.map(({ p, v, qty }) => ({ productId: p.id, variantId: v.id, qty })),
+                    couponCode: coupon.trim() || undefined,
+                    useBalance: useBalance || undefined,
+                  })}
+                />
+              )}
             </div>
           </aside>
         </>

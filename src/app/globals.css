@@ -597,3 +597,9 @@ body { display: flex; flex-direction: column; }
 .space-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: -2; }
 .space-stars { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: -1; }
 :root[data-theme="light"] .space-bg { display: none; }
+
+/* [COMMERCE] PayPal-Zahlart im Warenkorb: Trenner + Button-Host. */
+.cart-paypal { margin-top: 12px; }
+.cart-paydivider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .8rem; margin: 10px 0; }
+.cart-paydivider::before, .cart-paydivider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+.paypal-buttons-host { min-height: 44px; }

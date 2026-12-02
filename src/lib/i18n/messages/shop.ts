@@ -63,6 +63,8 @@ const de = {
     redirecting: "Weiterleitung …",
     checkout: "Zur Kasse (Stripe)",
     checkoutFailed: "Checkout fehlgeschlagen.",
+    orPay: "oder bezahle mit",
+    paypalFailed: "PayPal-Zahlung fehlgeschlagen.",
   },
   footer: {
     copyright: "© {year} w0nder.eu",
@@ -94,6 +96,7 @@ const de = {
   checkout: {
     notConfigured: "Stripe ist nicht konfiguriert (STRIPE_SECRET_KEY fehlt).",
     invalidRequest: "Ungültige Anfrage.",
+    paypalVerifyFailed: "Zahlung konnte nicht verifiziert werden. Bitte kontaktiere den Support mit deiner Bestell-ID.",
     invalidCart: "Ungültiger Warenkorb.",
     emptyCart: "Warenkorb ist leer oder veraltet. Bitte lege die Artikel erneut in den Warenkorb.",
     unavailable: "Ein Artikel in deinem Warenkorb ist nicht mehr erhältlich. Bitte entferne ihn und versuche es erneut.",
@@ -253,6 +256,8 @@ const en: typeof de = {
     redirecting: "Redirecting …",
     checkout: "Checkout (Stripe)",
     checkoutFailed: "Checkout failed.",
+    orPay: "or pay with",
+    paypalFailed: "PayPal payment failed.",
   },
   footer: {
     copyright: "© {year} w0nder.eu",
@@ -283,6 +288,7 @@ const en: typeof de = {
   checkout: {
     notConfigured: "Stripe is not configured (STRIPE_SECRET_KEY is missing).",
     invalidRequest: "Invalid request.",
+    paypalVerifyFailed: "Payment could not be verified. Please contact support with your order ID.",
     invalidCart: "Invalid cart.",
     emptyCart: "Your cart is empty or out of date. Please add the items to your cart again.",
     unavailable: "An item in your cart is no longer available. Please remove it and try again.",
@@ -442,6 +448,8 @@ const fr: typeof de = {
     redirecting: "Redirection …",
     checkout: "Payer (Stripe)",
     checkoutFailed: "Le paiement a échoué.",
+    orPay: "ou payez avec",
+    paypalFailed: "Le paiement PayPal a échoué.",
   },
   footer: {
     copyright: "© {year} w0nder.eu",
@@ -474,6 +482,7 @@ const fr: typeof de = {
   checkout: {
     notConfigured: "Stripe n'est pas configuré (STRIPE_SECRET_KEY manquante).",
     invalidRequest: "Requête invalide.",
+    paypalVerifyFailed: "Le paiement n’a pas pu être vérifié. Contactez le support avec votre numéro de commande.",
     invalidCart: "Panier invalide.",
     emptyCart: "Votre panier est vide ou obsolète. Merci d'y ajouter à nouveau les articles.",
     unavailable: "Un article de votre panier n'est plus disponible. Retirez-le, puis réessayez.",
