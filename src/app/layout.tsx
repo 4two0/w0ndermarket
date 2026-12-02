@@ -8,6 +8,7 @@ import Footer from "@/components/Footer";
 import VerifyBanner from "@/components/auth/VerifyBanner";
 import PwaRegister from "@/components/PwaRegister";
 import CookieConsent from "@/components/CookieConsent";
+import SpaceBackground from "@/components/SpaceBackground";
 import { getThemeVars } from "@/lib/settings";
 
 // Verhindert ein Aufblitzen des falschen Themes: setzt data-theme VOR dem ersten Paint
@@ -48,6 +49,8 @@ export default async function RootLayout({
       </head>
       <body>
         <I18nProvider locale={locale} messages={messages[locale]}>
+          {/* [LOOK] Globaler Weltraum-Hintergrund (Nebel + Sterne) hinter allem. */}
+          <SpaceBackground />
           <PwaRegister />
           {/* Globales Aktionsbanner (nur wenn im Admin aktiviert) ganz oben. */}
           <PromoBanner />
