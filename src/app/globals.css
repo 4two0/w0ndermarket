@@ -589,3 +589,21 @@ body { display: flex; flex-direction: column; }
   .social-proof { left: 10px; right: 10px; bottom: 10px; }
   .product-title-row { flex-direction: row; }
 }
+
+/* [LOOK] Weltraum-Hintergrund (Nebel + Sternenfeld), vom Kollegen-Shop übernommen.
+   Liegt fest hinter dem gesamten Inhalt, reagiert nicht auf Klicks und wird im
+   hellen Theme ausgeblendet (dort gilt weiter der helle Seitenhintergrund). */
+.space-bg { position: fixed; inset: 0; z-index: -2; pointer-events: none; overflow: hidden; }
+.space-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: -2; }
+.space-stars { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: -1; }
+:root[data-theme="light"] .space-bg { display: none; }
+
+/* [COMMERCE] Weitere Zahlarten im Warenkorb: Trenner, PayPal-Button-Host, Krypto-Button. */
+.cart-altpay { margin-top: 12px; }
+.cart-paydivider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .8rem; margin: 10px 0; }
+.cart-paydivider::before, .cart-paydivider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+.paypal-buttons-host { min-height: 44px; }
+.btn-crypto { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px; padding: 12px; font-weight: 700; font-size: .95rem; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); border-radius: 11px; transition: border-color .12s ease, box-shadow .12s ease, background .12s ease; }
+.btn-crypto:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 18px -8px var(--accent); background: linear-gradient(180deg, rgba(var(--accent-rgb),.16), rgba(var(--accent-rgb),.05)); }
+.btn-crypto:disabled { opacity: .5; cursor: not-allowed; }
+.btn-crypto span[aria-hidden] { color: var(--accent-2); font-weight: 800; }

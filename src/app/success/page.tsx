@@ -21,10 +21,11 @@ const linkStyle = { color: "var(--accent-2)", fontWeight: 600 } as const;
 export default async function SuccessPage({
   searchParams,
 }: {
-  searchParams: { session_id?: string; order?: string };
+  searchParams: { session_id?: string; order?: string; crypto?: string };
 }) {
   const sessionId = searchParams.session_id;
   const orderParam = searchParams.order;
+  const isCrypto = searchParams.crypto === "1";
   const [user, t, tc, tw, durationLabel] = await Promise.all([
     getCurrentUser(),
     getT("shop"),
@@ -37,7 +38,42 @@ export default async function SuccessPage({
   let order: FulfilledOrder | null = null;
   let state: "ok" | "pending" | "error" = "error";
 
-  if (orderParam && user) {
+  if (isCrypto && orderParam) {
+    // [COMMERCE] Krypto (NOWPayments): Die Bestellung entsteht erst beim IPN-Callback,
+    // der nach der Bestätigung durch das Netzwerk eintrifft. Beim Rückkehren von NOWPayments
+    // kann sie also schon geliefert sein ("ok") oder noch verarbeitet werden ("pending").
+    const dbOrder = user
+      ? await db.order.findFirst({
+          where: { stripeSessionId: `np_${orderParam}`, userId: user.id, status: "PAID" },
+          include: { items: { include: { key: true }, orderBy: { id: "asc" } } },
+        })
+      : null;
+    if (dbOrder) {
+      email = dbOrder.email;
+      order = {
+        id: dbOrder.id,
+        stripeSessionId: dbOrder.stripeSessionId,
+        userId: dbOrder.userId,
+        email: dbOrder.email,
+        totalCents: dbOrder.totalCents,
+        status: dbOrder.status,
+        createdAt: dbOrder.createdAt,
+        items: dbOrder.items.map((i) => ({
+          id: i.id,
+          productId: i.productId,
+          variantId: i.variantId,
+          duration: i.duration,
+          title: i.title,
+          unitCents: i.unitCents,
+          key: i.key?.value ?? null,
+        })),
+      };
+      state = "ok";
+    } else {
+      // Noch nicht geliefert (oder Gast) → "Zahlung wird verarbeitet"; Keys kommen zusätzlich per Mail.
+      state = "pending";
+    }
+  } else if (orderParam && user) {
     // Mit Guthaben vollständig bezahlte Bestellung (ohne Stripe-Session) – nur für den Eigentümer.
     const dbOrder = await db.order.findFirst({
       where: { id: orderParam, userId: user.id, status: "PAID" },

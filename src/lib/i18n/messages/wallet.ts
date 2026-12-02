@@ -75,6 +75,7 @@ const de = {
     balanceAvailable: "Verfügbar: {amount}",
     balanceApplied: "Guthaben eingesetzt: −{amount}",
     loginRequired: "Für den Kauf ist eine Anmeldung erforderlich.",
+    paypalZeroTotal: "Der Betrag ist bereits durch dein Guthaben gedeckt – bitte den normalen Checkout nutzen.",
   },
 
   // --- Liefer-Mail (nach bezahltem Kauf) ---
@@ -167,6 +168,7 @@ const en: typeof de = {
     balanceAvailable: "Available: {amount}",
     balanceApplied: "Balance applied: −{amount}",
     loginRequired: "You need to sign in to complete the purchase.",
+    paypalZeroTotal: "The amount is already covered by your balance – please use the regular checkout.",
   },
 
   delivery: {
@@ -257,6 +259,7 @@ const fr: typeof de = {
     balanceAvailable: "Disponible : {amount}",
     balanceApplied: "Solde utilisé : −{amount}",
     loginRequired: "Vous devez vous connecter pour finaliser l’achat.",
+    paypalZeroTotal: "Le montant est déjà couvert par votre solde – utilisez le paiement habituel.",
   },
 
   delivery: {

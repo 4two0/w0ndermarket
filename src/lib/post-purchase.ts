@@ -4,6 +4,7 @@ import { spendBalance } from "./balance";
 import { incrementCouponUse } from "./coupons";
 import { awardReferralIfEligible } from "./referral";
 import { notifyPurchase, notifyLowStock } from "./notify";
+import { createOrderTicket } from "./discord-tickets";
 import { getInt, SETTING_KEYS } from "./settings";
 import { getAvailableKeyCountsByVariant } from "./products";
 import { sendMail, brandedEmail, appUrl } from "./mailer";
@@ -92,6 +93,42 @@ export async function applyPaidSideEffects(
 
   // 6) Lagerwarnung je betroffener Variante.
   await safe(() => checkLowStock(order));
+
+  // 7) Privater Discord-Bestell-Kanal („Ticket") – nur wenn aktiviert (DISCORD_ORDER_TICKETS).
+  await safe(() => createOrderTicketForOrder(order, locale, couponCode || null));
+}
+
+/** Baut die Ticket-Eingabe aus der Bestellung (inkl. Discord-Konto des Käufers, falls verknüpft). */
+async function createOrderTicketForOrder(
+  order: FulfilledOrder,
+  locale: Locale,
+  couponCode: string | null
+): Promise<void> {
+  let customerDiscordId: string | null = null;
+  let customerName: string | null = null;
+  if (order.userId) {
+    const u = await db.user.findUnique({
+      where: { id: order.userId },
+      select: { discordId: true, discordUsername: true },
+    });
+    customerDiscordId = u?.discordId ?? null;
+    customerName = u?.discordUsername ?? null;
+  }
+  const summary = Array.from(
+    new Set(order.items.map((i) => `${i.title} · ${durationLabelFor(locale, i.duration)}`))
+  ).join(", ");
+  const keys = order.items.map((i) => i.key).filter((k): k is string => !!k);
+
+  await createOrderTicket({
+    orderId: order.id,
+    productSummary: summary || "—",
+    paidLabel: `${formatEUR(order.totalCents, locale)}`,
+    couponCode,
+    email: order.email,
+    keys,
+    customerDiscordId,
+    customerName,
+  });
 }
 
 /** Marken-Liefermail: pro Artikel Key + ggf. Lieferhinweis und Download-Link (nur für Konten). */
